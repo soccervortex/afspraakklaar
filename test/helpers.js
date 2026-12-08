@@ -7,7 +7,7 @@ async function startServer(env = {}) {
   const port = 3900 + Math.floor(Math.random() * 90);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ak-'));
   const base = 'http://127.0.0.1:' + port;
-  const clean = { ...process.env }; for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'PAYMENT_PROVIDER', 'BASE_URL', 'STRIPE_API_BASE']) delete clean[k];
+  const clean = { ...process.env }; for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_CONNECT_WEBHOOK_SECRET', 'PLATFORM_PRICE_CENTS', 'PAYMENT_PROVIDER', 'BASE_URL', 'STRIPE_API_BASE']) delete clean[k];
   const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env: { ...clean, PORT: port, DATA_DIR: dir, BOOKING_RATE_LIMIT: '200', ...env } });
   const o = { base, log: '', srv };
   srv.stdout.on('data', (d) => (o.log += d)); srv.stderr.on('data', (d) => (o.log += d));

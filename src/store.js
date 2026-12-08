@@ -93,10 +93,14 @@ const deleteSession = (tokenHash) => q('DELETE FROM sessions WHERE token_hash = 
 const serviceFromRow = (s) => ({ id: s.id, name: s.name, duration: s.duration, price: s.price, depositPercent: s.deposit_percent });
 
 async function getBusiness(slug) {
-  const r = (await q('SELECT slug, user_id, name, city, description, hours FROM businesses WHERE slug = $1', [slug])).rows[0];
+  const r = (await q('SELECT * FROM businesses WHERE slug = $1', [slug])).rows[0];
   if (!r) return null;
   const services = (await q('SELECT * FROM services WHERE business_slug = $1 ORDER BY sort_order, id', [slug])).rows.map(serviceFromRow);
-  return { slug: r.slug, userId: r.user_id, name: r.name, city: r.city, description: r.description, hours: JSON.parse(r.hours), services };
+  return {
+    slug: r.slug, userId: r.user_id, name: r.name, city: r.city, description: r.description, hours: JSON.parse(r.hours), services,
+    stripeAccount: r.stripe_account, stripeReady: !!Number(r.stripe_ready),
+    subCheckout: r.sub_checkout, subId: r.sub_id, subCustomer: r.sub_customer, subStatus: r.sub_status
+  };
 }
 const getBusinessByUser = async (userId) => {
   const r = (await q('SELECT slug FROM businesses WHERE user_id = $1', [userId])).rows[0];
@@ -112,11 +116,23 @@ const updateService = async (slug, id, s) => (await q('UPDATE services SET name=
 const deleteService = async (slug, id) => (await q('DELETE FROM services WHERE id=$1 AND business_slug=$2', [id, slug])).count > 0;
 const setHours = (slug, hours) => q('UPDATE businesses SET hours = $1 WHERE slug = $2', [JSON.stringify(hours), slug]);
 
+// ---------- betalingen van de salon ----------
+const PAYMENT_COLUMNS = { stripeAccount: 'stripe_account', stripeReady: 'stripe_ready', subCheckout: 'sub_checkout', subId: 'sub_id', subCustomer: 'sub_customer', subStatus: 'sub_status' };
+async function setBilling(slug, fields) {
+  const names = Object.keys(fields).filter((k) => PAYMENT_COLUMNS[k]);
+  if (!names.length) return;
+  const values = names.map((k) => (k === 'stripeReady' ? (fields[k] ? 1 : 0) : fields[k]));
+  await q(`UPDATE businesses SET ${names.map((k, i) => `${PAYMENT_COLUMNS[k]} = $${i + 1}`).join(', ')} WHERE slug = $${names.length + 1}`, [...values, slug]);
+}
+const slugByColumn = async (column, value) => ((await q(`SELECT slug FROM businesses WHERE ${column} = $1`, [value])).rows[0] || {}).slug || null;
+const slugByStripeAccount = (account) => slugByColumn('stripe_account', account);
+const slugBySubscription = (id) => slugByColumn('sub_id', id);
+
 // ---------- afspraken ----------
 const apptFromRow = (r) => ({
   id: r.id, businessSlug: r.business_slug, serviceId: r.service_id, serviceName: r.service_name, duration: r.duration, price: r.price, deposit: r.deposit,
   date: r.appt_date, start: r.start_time, end: r.end_time, name: r.name, email: r.email, phone: r.phone, status: r.status,
-  createdAt: r.created_at, expiresAt: r.expires_at, paymentProvider: r.payment_provider, paymentId: r.payment_id, checkoutUrl: r.checkout_url, paymentNote: r.payment_note
+  createdAt: r.created_at, expiresAt: r.expires_at, paymentProvider: r.payment_provider, paymentId: r.payment_id, checkoutUrl: r.checkout_url, paymentNote: r.payment_note, paymentAccount: r.payment_account
 });
 
 // Laat onbetaalde reserveringen verlopen zodat de tijd weer vrijkomt.
@@ -138,8 +154,8 @@ async function getAppointment(id) {
 }
 const setAppointmentStatus = (id, status, extra = {}) =>
   q('UPDATE appointments SET status = $1, payment_note = COALESCE($2, payment_note) WHERE id = $3', [status, extra.note || null, id]);
-const setAppointmentPayment = (id, paymentId, checkoutUrl, expiresAt) =>
-  q('UPDATE appointments SET payment_id = $1, checkout_url = $2, expires_at = COALESCE($3, expires_at) WHERE id = $4', [paymentId, checkoutUrl, expiresAt || null, id]);
+const setAppointmentPayment = (id, paymentId, checkoutUrl, account) =>
+  q('UPDATE appointments SET payment_id = $1, checkout_url = $2, payment_account = $3 WHERE id = $4', [paymentId, checkoutUrl, account || null, id]);
 const listAppointments = async (slug) => {
   await expirePending();
   return (await q("SELECT * FROM appointments WHERE business_slug = $1 AND status <> 'expired' ORDER BY appt_date, start_time", [slug])).rows.map(apptFromRow);
@@ -167,5 +183,6 @@ module.exports = {
   init, close, newId, withLock, slugify,
   findUserByEmail, registerUser, createSession, sessionUser, deleteSession,
   getBusiness, getBusinessByUser, countServices, addService, updateService, deleteService, setHours,
+  setBilling, slugByStripeAccount, slugBySubscription,
   appointmentsOnDate, insertAppointment, getAppointment, setAppointmentStatus, setAppointmentPayment, listAppointments, cancelAppointment
 };

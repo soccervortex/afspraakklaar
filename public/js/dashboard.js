@@ -16,7 +16,28 @@
     $('dash-title').textContent = data.business.name;
     $('dash-user').textContent = 'Ingelogd als ' + data.user.email;
     const link = $('biz-link'); link.href = '/b/' + data.business.slug; link.classList.remove('hidden');
-    renderAppts(); renderServices(); renderHours();
+    renderBilling(); renderAppts(); renderServices(); renderHours();
+  }
+
+  // Twee losse dingen: jij betaalt je abonnement, en je klanten betalen jou.
+  function renderBilling() {
+    const root = $('billing'); clear(root);
+    const bill = data.billing;
+    if (!bill || !bill.needed) return;
+    const panel = el('section', { class: 'panel' }, el('h2', { text: 'Betalingen' }));
+    const go = (label, path, quiet) => el('button', { class: 'btn small' + (quiet ? ' ghost' : ''), type: 'button', text: label, onclick: async () => {
+      try { location.href = (await api(path, { method: 'POST', body: {} })).url; } catch (e) { note(panel, e.message); }
+    } });
+    const line = (title, done, text, button) => el('div', { class: 'field' },
+      el('strong', { text: title + ' ' }), el('span', { class: 'badge ' + (done ? 'ok' : 'warn'), text: done ? 'In orde' : 'Nog doen' }),
+      el('p', { class: 'muted', text }), button);
+    panel.append(line('1. Je abonnement', bill.subscribed,
+      bill.subscribed ? 'Je abonnement loopt.' : euro(bill.priceCents) + ' per maand (incl. btw), maandelijks opzegbaar. Zonder abonnement kunnen klanten niet boeken.',
+      bill.subscribed ? (bill.canManage ? go('Abonnement beheren', '/api/admin/stripe/portal', true) : null) : go('Abonnement starten', '/api/admin/stripe/subscribe')));
+    panel.append(line('2. Geld van je klanten', bill.ready,
+      bill.ready ? 'Aanbetalingen komen rechtstreeks op je eigen Stripe-account.' : 'Koppel je eigen Stripe-account. Aanbetalingen gaan dan rechtstreeks naar jou; Stripe rekent zijn transactiekosten bij jou.',
+      bill.ready ? null : go(bill.connected ? 'Koppeling afmaken' : 'Stripe koppelen', '/api/admin/stripe/connect')));
+    root.append(panel);
   }
 
   async function startSessionFlow(path, body, msgBox) {

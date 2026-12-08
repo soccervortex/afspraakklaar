@@ -143,7 +143,47 @@ function parseHours(h) {
 // ---------- betalingen afhandelen ----------
 const isDemoBusiness = (b) => !b.userId;                       // demo-salon: altijd nagebootste betaling
 const providerFor = (b) => (isDemoBusiness(b) ? mockProvider : provider);
-const providerOfAppt = (a) => (a.paymentProvider === 'stripe' ? provider : mockProvider);
+
+// Met Stripe actief boekt een echte salon pas als zijn abonnement loopt, en
+// vraagt hij pas een aanbetaling als die op zijn eigen account kan komen.
+const PAYING = new Set(['active', 'trialing', 'past_due']);
+const billed = (b) => providerFor(b).name === 'stripe';
+const subscribed = (b) => !billed(b) || PAYING.has(b.subStatus);
+const canTakeDeposit = (b) => !billed(b) || !!(b.stripeAccount && b.stripeReady);
+const bookable = (b, deposit) => subscribed(b) && (deposit === 0 || canTakeDeposit(b));
+const NOT_YET = 'Online boeken is bij deze salon nog niet actief. Neem even contact op met de salon.';
+
+// Vraagt bij Stripe na wat nog openstaat, zodat het ook klopt zonder webhook.
+async function refreshBilling(b) {
+  if (!billed(b)) return b;
+  const changed = {};
+  try {
+    if (b.stripeAccount && !b.stripeReady) {
+      const account = await provider.getAccount(b.stripeAccount);
+      if (account.charges_enabled) changed.stripeReady = true;
+    }
+    if (b.subCheckout && !PAYING.has(b.subStatus)) {
+      const s = await provider.getSession(b.subCheckout);
+      if (s.status === 'complete' && s.subscription) Object.assign(changed, { subId: s.subscription, subCustomer: s.customer, subStatus: 'active', subCheckout: null });
+    } else if (b.subId) {
+      const status = (await provider.getSubscription(b.subId)).status;
+      if (status && status !== b.subStatus) changed.subStatus = status;
+    }
+  } catch (e) { console.error('Stripe-status opvragen mislukt voor ' + b.slug + ':', e.message); }
+  if (!Object.keys(changed).length) return b;
+  await store.setBilling(b.slug, changed);
+  return { ...b, ...changed };
+}
+
+const billingOf = (b) => ({
+  needed: billed(b),
+  priceCents: provider.priceCents || 0,
+  subscribed: billed(b) && PAYING.has(b.subStatus),
+  subscriptionStatus: b.subStatus || null,
+  canManage: !!b.subCustomer,
+  connected: !!b.stripeAccount,
+  ready: b.stripeReady
+});
 
 // Zet een betaalde afspraak op 'confirmed'. Idempotent (webhook kan vaker komen).
 // Is de reservering al verlopen, dan herstellen we hem als de tijd nog vrij is; anders volgt terugbetaling.
@@ -166,7 +206,7 @@ async function settlePaid(apptId, session) {
     // Geannuleerd, of de tijd is intussen vergeven: aanbetaling terugstorten.
     let note = 'Betaald, maar de afspraak kon niet meer doorgaan.';
     try {
-      if (session && session.payment_intent && provider.refund) { await provider.refund(session.payment_intent, a.id); note += ' Aanbetaling is teruggestort.'; }
+      if (session && session.payment_intent && provider.refund) { await provider.refund(session.payment_intent, a.id, a.paymentAccount); note += ' Aanbetaling is teruggestort.'; }
       else note += ' Betaal handmatig terug via Stripe.';
     } catch (e) { console.error('Terugbetaling mislukt voor ' + a.id + ':', e.message); note += ' Terugbetaling MISLUKT: betaal handmatig terug via Stripe.'; }
     await store.setAppointmentStatus(a.id, 'cancelled', { note });
@@ -174,13 +214,34 @@ async function settlePaid(apptId, session) {
   });
 }
 
+// Over het abonnement mag alleen het platform zelf iets zeggen: een salon kan in
+// zijn eigen account elk event nabouwen, en dat komt met `ev.account` binnen.
+async function handlePlatformEvent(ev, o) {
+  if (o.object === 'subscription') {
+    const slug = await store.slugBySubscription(o.id);
+    if (slug) await store.setBilling(slug, { subStatus: ev.type === 'customer.subscription.deleted' ? 'canceled' : o.status });
+    return;
+  }
+  if (o.object === 'checkout.session' && o.mode === 'subscription' && ev.type === 'checkout.session.completed') {
+    const b = await store.getBusiness(String((o.metadata && o.metadata.salon) || o.client_reference_id || ''));
+    if (b && b.subCheckout === o.id) await store.setBilling(b.slug, { subId: o.subscription, subCustomer: o.customer, subStatus: 'active', subCheckout: null });
+  }
+}
+
 async function handleStripeEvent(ev) {
   const s = ev.data && ev.data.object;
-  if (!s || s.object !== 'checkout.session') return;
+  if (!s) return;
+  if (ev.type === 'account.updated' && ev.account) {
+    const slug = await store.slugByStripeAccount(ev.account);
+    if (slug) await store.setBilling(slug, { stripeReady: !!s.charges_enabled });
+    return;
+  }
+  if (!ev.account && (s.object === 'subscription' || s.mode === 'subscription')) return handlePlatformEvent(ev, s);
+  if (s.object !== 'checkout.session') return;
   const id = (s.metadata && s.metadata.booking_id) || s.client_reference_id;
   if (!/^[a-f0-9]{24}$/.test(id || '')) return;
   const a = await store.getAppointment(id);
-  if (!a || a.paymentId !== s.id) return; // onbekend of van een andere sessie
+  if (!a || a.paymentId !== s.id || (ev.account || null) !== (a.paymentAccount || null)) return; // onbekend of van een andere sessie of salon
   if (ev.type === 'checkout.session.completed' || ev.type === 'checkout.session.async_payment_succeeded') {
     if (s.payment_status === 'paid') await settlePaid(id, s);
   } else if (ev.type === 'checkout.session.expired' || ev.type === 'checkout.session.async_payment_failed') {
@@ -251,7 +312,7 @@ async function api(req, res, url) {
   if ((r = p.match(/^\/api\/b\/([a-z0-9-]{1,60})$/)) && m === 'GET') {
     const b = await store.getBusiness(r[1]);
     if (!b) return fail(res, 404, 'Bedrijf niet gevonden.');
-    return json(res, 200, { slug: b.slug, name: b.name, city: b.city, description: b.description, services: b.services.map(publicService), hours: b.hours, today: nowNL().date, demo: providerFor(b).name === 'mock' });
+    return json(res, 200, { slug: b.slug, name: b.name, city: b.city, description: b.description, services: b.services.map(publicService), hours: b.hours, today: nowNL().date, demo: providerFor(b).name === 'mock', bookable: subscribed(b) && b.services.some((s) => bookable(b, depositOf(s))) });
   }
 
   if ((r = p.match(/^\/api\/b\/([a-z0-9-]{1,60})\/slots$/)) && m === 'GET') {
@@ -282,6 +343,7 @@ async function api(req, res, url) {
 
     const prov = providerFor(b);
     const deposit = depositOf(svc);
+    if (!bookable(b, deposit)) return fail(res, 409, NOT_YET);
     const id = store.newId();
     // Controle + reservering onder een slot per salon => geen dubbele boeking.
     const appt = await store.withLock(b.slug, async () => {
@@ -301,8 +363,8 @@ async function api(req, res, url) {
     const done = `${baseUrl(req)}/b/${b.slug}?bevestiging=${id}`;
     if (deposit === 0) return json(res, 201, { id, status: 'confirmed', next: `/b/${b.slug}?bevestiging=${id}` });
     try {
-      const pay = await prov.createPayment({ bookingId: id, amountCents: deposit, description: `Aanbetaling ${svc.name} bij ${b.name}`, successUrl: done, cancelUrl: done, customerEmail: email });
-      await store.setAppointmentPayment(id, pay.providerId, pay.checkoutUrl);
+      const pay = await prov.createPayment({ bookingId: id, amountCents: deposit, description: `Aanbetaling ${svc.name} bij ${b.name}`, successUrl: done, cancelUrl: done, customerEmail: email, account: b.stripeAccount, salonName: b.name });
+      await store.setAppointmentPayment(id, pay.providerId, pay.checkoutUrl, prov.name === 'stripe' ? b.stripeAccount : null);
       return json(res, 201, { id, status: 'pending', next: pay.checkoutUrl });
     } catch (e) {
       await store.setAppointmentStatus(id, 'cancelled');
@@ -317,7 +379,7 @@ async function api(req, res, url) {
     // Klant komt terug van Stripe terwijl de webhook nog onderweg is: vraag de sessie zelf op.
     if (a.status === 'pending' && a.paymentProvider === 'stripe' && a.paymentId && provider.name === 'stripe' && !limited('chk:' + clientIp(req), 60, 10 * 60e3)) {
       try {
-        const s = await provider.getSession(a.paymentId);
+        const s = await provider.getSession(a.paymentId, a.paymentAccount);
         if (s.payment_status === 'paid') a = { ...(await settlePaid(a.id, s)), businessName: a.businessName };
       } catch (e) { console.error('Sessie opvragen mislukt:', e.message); }
     }
@@ -341,11 +403,41 @@ async function api(req, res, url) {
   if (p.startsWith('/api/admin/')) {
     const user = await currentUser(req);
     if (!user) return fail(res, 401, 'Niet ingelogd.');
-    const b = await store.getBusinessByUser(user.id);
+    let b = await store.getBusinessByUser(user.id);
     if (!b) return fail(res, 404, 'Geen salon bij dit account.');
 
+    if (p.startsWith('/api/admin/stripe/') && m === 'POST') {
+      if (!billed(b)) return fail(res, 404, 'Niet beschikbaar.');
+      const back = baseUrl(req) + '/dashboard';
+      try {
+        if (p === '/api/admin/stripe/connect') {
+          let account = b.stripeAccount;
+          if (!account) {
+            account = (await provider.createAccount(b.slug, user.email)).id;
+            await store.setBilling(b.slug, { stripeAccount: account, stripeReady: false });
+          }
+          return json(res, 200, { url: (await provider.accountLink(account, back, back)).url });
+        }
+        if (p === '/api/admin/stripe/subscribe') {
+          b = await refreshBilling(b);
+          if (PAYING.has(b.subStatus)) return fail(res, 409, 'Je abonnement loopt al.');
+          const s = await provider.createSubscription({ slug: b.slug, email: user.email, customer: b.subCustomer, successUrl: back, cancelUrl: back });
+          await store.setBilling(b.slug, { subCheckout: s.id });
+          return json(res, 200, { url: s.url });
+        }
+        if (p === '/api/admin/stripe/portal' && b.subCustomer) {
+          return json(res, 200, { url: (await provider.billingPortal(b.subCustomer, back)).url });
+        }
+      } catch (e) {
+        console.error('Stripe-fout voor ' + b.slug + ':', e.message);
+        return fail(res, 502, 'Stripe gaf een fout. Probeer het later opnieuw.');
+      }
+      return fail(res, 404, 'Onbekend API-adres.');
+    }
+
     if (p === '/api/admin/data' && m === 'GET') {
-      return json(res, 200, { user: { email: user.email }, business: { slug: b.slug, name: b.name }, services: b.services.map(publicService), hours: b.hours, appointments: await store.listAppointments(b.slug), today: nowNL().date, demo: provider.name === 'mock', stripeTest: !!provider.testMode });
+      b = await refreshBilling(b);
+      return json(res, 200, { user: { email: user.email }, business: { slug: b.slug, name: b.name }, services: b.services.map(publicService), hours: b.hours, appointments: await store.listAppointments(b.slug), today: nowNL().date, demo: provider.name === 'mock', stripeTest: !!provider.testMode, billing: billingOf(b) });
     }
     if (p === '/api/admin/services' && m === 'POST') {
       const r2 = parseService(await readBody(req));

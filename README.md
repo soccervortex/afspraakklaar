@@ -60,3 +60,20 @@ npm test
 ```
 
 Start de server met een tijdelijke datamap en test boeken, dubbele boekingen, validatie, betaling, dashboard en rate limiting.
+
+## Betalingen (met Stripe)
+
+Er zijn twee geldstromen, strikt gescheiden:
+
+1. **Aanbetaling van een klant** gaat rechtstreeks naar het Stripe-account van de salon (Stripe Connect, *direct charge*). Het platform raakt dat geld niet aan; Stripe rekent de transactiekosten bij de salon.
+2. **Abonnement van de salon** (standaard € 35,09 per maand = € 29 + 21% btw, `PLATFORM_PRICE_CENTS`) gaat naar het account van het platform.
+
+Een salon kan pas online boekingen ontvangen als zijn abonnement loopt, en een aanbetaling vragen als zijn Stripe-account gekoppeld is.
+
+Instellen in Stripe:
+
+- Zet **Connect** aan.
+- Webhook 1, "je eigen account": `/api/webhooks/stripe` met `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`. Geheim in `STRIPE_WEBHOOK_SECRET`.
+- Webhook 2, "gekoppelde accounts": hetzelfde adres met `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `account.updated`. Geheim in `STRIPE_CONNECT_WEBHOOK_SECRET`.
+- Stel het **klantportaal** (Billing) in, voor de knop "Abonnement beheren".
+

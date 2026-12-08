@@ -15,6 +15,10 @@
     document.getElementById('biz-name').textContent = st.biz.name;
     document.getElementById('biz-desc').textContent = st.biz.city + ' · ' + st.biz.description;
     if (bevestiging && /^[a-f0-9]{24}$/.test(bevestiging)) return showResult(bevestiging);
+    if (st.biz.bookable === false) {
+      app.append(el('div', { class: 'panel center' }, el('h2', { text: 'Online boeken is nog niet actief' }), el('p', { text: 'Neem even contact op met de salon om een afspraak te maken.' })));
+      return;
+    }
     render();
   }
 
