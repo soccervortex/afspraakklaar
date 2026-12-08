@@ -46,7 +46,9 @@ const fake = http.createServer((req, res) => {
     assert.equal(b1.s, 201); assert.match(b1.b.next, /^https:\/\/checkout\.stripe\.test\/cs_test_/);
     assert.equal(lastCreate['payment_method_types[0]'], 'ideal'); assert.equal(lastCreate.mode, 'payment'); assert.equal(lastCreate['line_items[0][price_data][currency]'], 'eur');
     assert.equal(Number(lastCreate['line_items[0][price_data][unit_amount]']), svc.deposit);
-    assert.equal(lastCreate.success_url, `https://afspraak.example.nl/b/${slug}?bevestiging=${b1.b.id}`); ok('Checkout-sessie met iDEAL, EUR, juist bedrag en terugkeer-URL');
+    assert.equal(lastCreate.success_url, `https://afspraak.example.nl/b/${slug}?bevestiging=${b1.b.id}`); assert.equal(lastCreate['payment_intent_data[transfer_data][destination]'], 'acct_1UejoEBmInuwftb3'); assert.equal(lastCreate['payment_intent_data[statement_descriptor]'], 'AFSPRAAKKLAAR');
+    assert.equal(lastCreate['branding_settings[background_color]'], '#28292e'); assert.equal(lastCreate['branding_settings[button_color]'], '#166afe'); assert.equal(lastCreate['payment_method_types[1]'], 'card');
+    ok('Checkout-sessie met iDEAL, EUR, juist bedrag en terugkeer-URL');
     const sid1 = Object.keys(sessions)[0];
     const st = (await j('/api/bookings/' + b1.b.id)).b; assert.equal(st.status, 'pending'); assert.equal(st.payUrl, b1.b.next); assert.equal(st.demo, false); ok('wacht op betaling, payUrl beschikbaar');
     assert.equal((await j('/api/pay/' + b1.b.id, { method: 'POST', body: { result: 'paid' } })).s, 404); ok('demo-betaalroute werkt niet voor Stripe-afspraak');

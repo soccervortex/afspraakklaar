@@ -2,10 +2,15 @@
 // Betaalproviders. Sleutels komen UITSLUITEND uit omgevingsvariabelen; er staat niets in de code of repo.
 //   STRIPE_SECRET_KEY      sk_test_... of sk_live_...  (zonder sleutel: demo-betaling)
 //   STRIPE_WEBHOOK_SECRET  whsec_...                   (voor /api/webhooks/stripe)
+//   STRIPE_CONNECT_ACCOUNT acct_...                    (bestemming van de uitbetaling; standaard hieronder)
 // Geen Stripe-SDK: we praten direct met de REST-API van Stripe en controleren webhooks zelf.
 const crypto = require('crypto');
 
-const MIN_DEPOSIT_CENTS = 50; // Stripe-minimum voor EUR
+const MIN_DEPOSIT_CENTS = 50;
+const DEFAULT_CONNECT_ACCOUNT = 'acct_1UejoEBmInuwftb3'; // een account-id is geen geheim
+// Skinvaults-stijl: primair #28292e, secundair #166afe
+const BRAND = { primary: '#28292e', secondary: '#166afe' };
+const STATEMENT_DESCRIPTOR = 'AFSPRAAKKLAAR'; // Stripe-minimum voor EUR
 
 const mock = {
   name: 'mock',
@@ -26,7 +31,8 @@ function form(obj, prefix, out = []) {
   return out;
 }
 
-function createStripe({ secretKey, webhookSecret, apiBase }) {
+function createStripe({ secretKey, webhookSecret, apiBase, connectAccount }) {
+  const destination = connectAccount || DEFAULT_CONNECT_ACCOUNT;
   const base = (apiBase || 'https://api.stripe.com').replace(/\/$/, '');
   async function call(method, path, body, idempotencyKey) {
     const headers = { Authorization: 'Bearer ' + secretKey };
@@ -43,6 +49,7 @@ function createStripe({ secretKey, webhookSecret, apiBase }) {
     pendingMinutes: 35, // Stripe Checkout blijft minimaal 30 minuten geldig
     testMode: secretKey.startsWith('sk_test_') || secretKey.startsWith('rk_test_'),
     hasWebhookSecret: !!webhookSecret,
+    connectAccount: destination,
     // iDEAL (en kaart) via Stripe Checkout. De afspraak-id staat in client_reference_id en metadata.
     async createPayment({ bookingId, amountCents, description, successUrl, cancelUrl, customerEmail }) {
       const s = await call('POST', '/v1/checkout/sessions', {
@@ -55,7 +62,8 @@ function createStripe({ secretKey, webhookSecret, apiBase }) {
         cancel_url: cancelUrl,
         expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
         metadata: { booking_id: bookingId },
-        payment_intent_data: { description, metadata: { booking_id: bookingId } },
+        payment_intent_data: { description, statement_descriptor: STATEMENT_DESCRIPTOR, metadata: { booking_id: bookingId }, transfer_data: { destination } },
+        branding_settings: { display_name: 'AfspraakKlaar', background_color: BRAND.primary, button_color: BRAND.secondary },
         line_items: [{ quantity: 1, price_data: { currency: 'eur', unit_amount: amountCents, product_data: { name: description } } }]
       }, 'afspraak-' + bookingId);
       return { providerId: s.id, checkoutUrl: s.url };
@@ -84,7 +92,7 @@ function getProvider(env = process.env) {
   if (want === 'mock' || (!want && !key)) return mock;
   if (want && want !== 'stripe') throw new Error('Onbekende PAYMENT_PROVIDER "' + want + '". Kies "stripe" of "mock".');
   if (!/^(sk|rk)_(test|live)_/.test(key)) throw new Error('STRIPE_SECRET_KEY ontbreekt of is ongeldig (verwacht sk_test_… of sk_live_…).');
-  return createStripe({ secretKey: key, webhookSecret: (env.STRIPE_WEBHOOK_SECRET || '').trim(), apiBase: env.STRIPE_API_BASE });
+  return createStripe({ secretKey: key, webhookSecret: (env.STRIPE_WEBHOOK_SECRET || '').trim(), apiBase: env.STRIPE_API_BASE, connectAccount: (env.STRIPE_CONNECT_ACCOUNT || '').trim() });
 }
 
 module.exports = { getProvider, createStripe, mock, MIN_DEPOSIT_CENTS };
