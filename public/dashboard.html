@@ -11,16 +11,27 @@
 <body>
 <header class="site"><div class="wrap"><a class="logo" href="/">Afspraak<span>Klaar</span></a><nav class="main"><a id="biz-link" class="hidden" href="#">Boekpagina</a><button id="logout" class="btn small ghost hidden" type="button">Uitloggen</button></nav></div></header>
 <main id="main" class="wrap dash-main">
-  <section id="login" class="panel narrow hidden login-box">
-    <h1 class="h-sm">Inloggen</h1>
+  <section id="login" class="panel narrow login-box hidden">
+    <h1 class="h-sm" id="auth-title">Inloggen</h1>
     <form id="login-form">
-      <div class="field"><label for="pw">Wachtwoord</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="l-email">E-mailadres</label><input id="l-email" type="email" autocomplete="email" required></div>
+      <div class="field"><label for="l-pw">Wachtwoord</label><input id="l-pw" type="password" autocomplete="current-password" required></div>
       <div id="login-msg" role="alert"></div>
       <button class="btn" type="submit">Inloggen</button>
     </form>
+    <form id="reg-form" class="hidden" novalidate>
+      <div class="field"><label for="r-salon">Naam van je salon</label><input id="r-salon" name="salonName" type="text" maxlength="60" autocomplete="organization" required><div class="err" id="salonName-err" role="alert"></div></div>
+      <div class="field"><label for="r-city">Plaats</label><input id="r-city" name="city" type="text" maxlength="60" autocomplete="address-level2" required><div class="err" id="city-err" role="alert"></div></div>
+      <div class="field"><label for="r-email">E-mailadres</label><input id="r-email" name="email" type="email" autocomplete="email" required><div class="err" id="email-err" role="alert"></div></div>
+      <div class="field"><label for="r-pw">Wachtwoord</label><input id="r-pw" name="password" type="password" minlength="10" autocomplete="new-password" required><div class="hint">Minimaal 10 tekens.</div><div class="err" id="password-err" role="alert"></div></div>
+      <div id="reg-msg" role="alert"></div>
+      <button class="btn" type="submit">Account maken</button>
+    </form>
+    <p class="muted switch"><button id="switch-auth" class="linkbtn" type="button">Nog geen account? Maak er een aan</button></p>
   </section>
   <section id="dash" class="hidden">
     <h1 id="dash-title" class="h-sm"></h1>
+    <p id="dash-user" class="muted"></p>
     <div class="tabs" role="tablist" aria-label="Onderdelen">
       <button class="tab" role="tab" id="t-appts" aria-selected="true" aria-controls="p-appts">Afspraken</button>
       <button class="tab" role="tab" id="t-svc" aria-selected="false" aria-controls="p-svc">Diensten</button>

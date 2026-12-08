@@ -124,3 +124,6 @@ header.site .wrap{flex-wrap:nowrap}
 nav.main{flex-wrap:nowrap;white-space:nowrap}
 .summary dt{text-align:left}
 .cards{margin-bottom:1.2rem}
+/* inloggen / registreren */
+.linkbtn{background:none;border:0;padding:.4rem 0;color:var(--brand-dark);font:inherit;text-decoration:underline;cursor:pointer;min-height:44px}
+.login-box .switch{margin:1rem 0 0}

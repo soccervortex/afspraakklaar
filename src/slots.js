@@ -25,7 +25,8 @@ const dayDiff = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(
 const weekday = (s) => new Date(s + 'T00:00:00Z').getUTCDay();
 
 // Geeft beschikbare starttijden ("HH:MM") voor een dienst op een datum.
-function availableSlots(business, service, date) {
+// `appointments` zijn de afspraken van dit bedrijf op die datum (velden start/end/status).
+function availableSlots(business, appointments, service, date) {
   if (!validDate(date)) return [];
   const now = nowNL();
   const diff = dayDiff(now.date, date);
@@ -33,8 +34,8 @@ function availableSlots(business, service, date) {
   const h = business.hours[weekday(date)];
   if (!h) return [];
   const open = toMin(h.open), close = toMin(h.close);
-  const busy = business.appointments
-    .filter((a) => a.date === date && BLOCKING.has(a.status))
+  const busy = appointments
+    .filter((a) => BLOCKING.has(a.status))
     .map((a) => [toMin(a.start), toMin(a.end)]);
   const out = [];
   for (let s = open; s + service.duration <= close; s += STEP) {
@@ -46,4 +47,4 @@ function availableSlots(business, service, date) {
   return out;
 }
 
-module.exports = { availableSlots, validDate, toMin, fromMin, nowNL, MAX_DAYS_AHEAD };
+module.exports = { BLOCKING, availableSlots, validDate, toMin, fromMin, nowNL, MAX_DAYS_AHEAD };

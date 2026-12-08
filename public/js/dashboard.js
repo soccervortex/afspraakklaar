@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const DAYS = ['Zondag', 'Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag'];
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-  const STATUS = { confirmed: ['Bevestigd', 'ok'], pending: ['Wacht op betaling', 'warn'], cancelled: ['Geannuleerd', 'err'] };
+  const STATUS = { confirmed: ['Bevestigd', 'ok'], expired: ['Verlopen', 'err'], pending: ['Wacht op betaling', 'warn'], cancelled: ['Geannuleerd', 'err'] };
   let data = null;
 
   async function load() {
@@ -14,16 +14,38 @@
     }
     $('login').classList.add('hidden'); $('dash').classList.remove('hidden'); $('logout').classList.remove('hidden');
     $('dash-title').textContent = data.business.name;
+    $('dash-user').textContent = 'Ingelogd als ' + data.user.email;
     const link = $('biz-link'); link.href = '/b/' + data.business.slug; link.classList.remove('hidden');
     renderAppts(); renderServices(); renderHours();
   }
 
+  async function startSessionFlow(path, body, msgBox) {
+    clear(msgBox);
+    try { await api(path, { method: 'POST', body }); load(); return true; }
+    catch (e) {
+      if (e.fields) for (const [k, v] of Object.entries(e.fields)) { const n = document.getElementById(k + '-err'); if (n) n.textContent = v; }
+      msgBox.append(el('p', { class: 'msg err', text: e.message })); return false;
+    }
+  }
   $('login-form').addEventListener('submit', async (ev) => {
-    ev.preventDefault(); clear($('login-msg'));
-    try { await api('/api/admin/login', { method: 'POST', body: { password: $('pw').value } }); $('pw').value = ''; load(); }
-    catch (e) { $('login-msg').append(el('p', { class: 'msg err', text: e.message })); }
+    ev.preventDefault();
+    if (await startSessionFlow('/api/auth/login', { email: $('l-email').value, password: $('l-pw').value }, $('login-msg'))) $('l-pw').value = '';
   });
-  $('logout').addEventListener('click', async () => { await api('/api/admin/logout', { method: 'POST', body: {} }).catch(() => {}); location.reload(); });
+  $('reg-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    document.querySelectorAll('#reg-form .err').forEach((n) => (n.textContent = ''));
+    if (await startSessionFlow('/api/auth/register', { salonName: $('r-salon').value, city: $('r-city').value, email: $('r-email').value, password: $('r-pw').value }, $('reg-msg'))) $('r-pw').value = '';
+  });
+  let registering = false;
+  function setMode(reg) {
+    registering = reg;
+    $('login-form').classList.toggle('hidden', reg); $('reg-form').classList.toggle('hidden', !reg);
+    $('auth-title').textContent = reg ? 'Account maken voor je salon' : 'Inloggen';
+    $('switch-auth').textContent = reg ? 'Heb je al een account? Log in' : 'Nog geen account? Maak er een aan';
+  }
+  $('switch-auth').addEventListener('click', () => setMode(!registering));
+  if (location.hash === '#registreren') setMode(true);
+  $('logout').addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {}); location.reload(); });
 
   const tabs = ['appts', 'svc', 'hours'];
   tabs.forEach((t) => $('t-' + t).addEventListener('click', () => {
@@ -38,7 +60,7 @@
     const rest = data.appointments.filter((a) => !(a.date >= data.today && a.status !== 'cancelled')).reverse();
     root.append(el('div', { class: 'cards' }, 
       el('div', { class: 'card' }, el('strong', { text: String(upcoming.filter((a) => a.status === 'confirmed').length) }), ' bevestigde afspraken op komst'),
-      el('div', { class: 'card' }, el('strong', { text: euro(upcoming.filter((a) => a.status === 'confirmed').reduce((s, a) => s + a.deposit, 0)) }), ' aan aanbetalingen (demo)')));
+      el('div', { class: 'card' }, el('strong', { text: euro(upcoming.filter((a) => a.status === 'confirmed').reduce((s, a) => s + a.deposit, 0)) }), data.demo ? ' aan aanbetalingen (demo)' : ' aan aanbetalingen')));
     root.append(table('Aankomende afspraken', upcoming, true), table('Eerdere en geannuleerde afspraken', rest, false));
   }
   function table(title, rows, canCancel) {

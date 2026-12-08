@@ -10,6 +10,7 @@
     try {
       st.biz = await api('/api/b/' + encodeURIComponent(slug));
     } catch (e) { app.append(el('p', { class: 'msg err', text: e.message })); return; }
+    if (st.biz.demo) document.getElementById('demo-banner').classList.remove('hidden');
     document.title = 'Afspraak maken bij ' + st.biz.name + ' – AfspraakKlaar';
     document.getElementById('biz-name').textContent = st.biz.name;
     document.getElementById('biz-desc').textContent = st.biz.city + ' · ' + st.biz.description;
@@ -28,13 +29,13 @@
           el('div', { class: 'summary' }, el('dl', {},
             el('dt', { text: 'Wanneer' }), el('dd', { text: `${dateNL(b.date)}, ${b.start}–${b.end}` }),
             el('dt', { text: 'Prijs' }), el('dd', { text: euro(b.price) }),
-            el('dt', { text: 'Aanbetaald (demo)' }), el('dd', { text: euro(b.deposit) }),
+            el('dt', { text: b.demo ? 'Aanbetaald (demo)' : 'Aanbetaald' }), el('dd', { text: euro(b.deposit) }),
             el('dt', { text: 'Rest op locatie' }), el('dd', { text: euro(b.price - b.deposit) }))),
-          el('p', { class: 'muted', text: 'Referentie: ' + b.id.slice(0, 8).toUpperCase() + ' · Dit is een demo; er is geen echte e-mail verstuurd en geen echt geld verplaatst.' }),
+          el('p', { class: 'muted', text: 'Referentie: ' + b.id.slice(0, 8).toUpperCase() + (b.demo ? ' · Dit is een demo; er is geen echte e-mail verstuurd en geen echt geld verplaatst.' : ' · Bewaar deze pagina of je referentie.') }),
           el('a', { class: 'btn ghost', href: '/b/' + encodeURIComponent(slug), text: 'Nog een afspraak maken' }));
       } else if (b.status === 'pending') {
         box.append(el('h2', { text: 'Betaling nog niet afgerond' }), el('p', { text: 'Rond je aanbetaling af om de afspraak te bevestigen.' }),
-          el('a', { class: 'btn', href: '/pay/' + b.id, text: 'Verder naar betalen' }));
+          el('a', { class: 'btn', href: b.payUrl || '/pay/' + b.id, text: 'Verder naar betalen' }));
       } else {
         box.append(el('h2', { text: b.status === 'expired' ? 'Betaaltijd verlopen' : 'Afspraak niet bevestigd' }),
           el('p', { text: 'Deze afspraak is niet doorgegaan en de tijd is weer vrij.' }),
