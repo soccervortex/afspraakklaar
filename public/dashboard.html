@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Dashboard – AfspraakKlaar</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<header class="site"><div class="wrap"><a class="logo" href="/">Afspraak<span>Klaar</span></a><nav class="main"><a id="biz-link" class="hidden" href="#">Boekpagina</a><button id="logout" class="btn small ghost hidden" type="button">Uitloggen</button></nav></div></header>
+<main id="main" class="wrap dash-main">
+  <section id="login" class="panel narrow hidden login-box">
+    <h1 class="h-sm">Inloggen</h1>
+    <form id="login-form">
+      <div class="field"><label for="pw">Wachtwoord</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <div id="login-msg" role="alert"></div>
+      <button class="btn" type="submit">Inloggen</button>
+    </form>
+  </section>
+  <section id="dash" class="hidden">
+    <h1 id="dash-title" class="h-sm"></h1>
+    <div class="tabs" role="tablist" aria-label="Onderdelen">
+      <button class="tab" role="tab" id="t-appts" aria-selected="true" aria-controls="p-appts">Afspraken</button>
+      <button class="tab" role="tab" id="t-svc" aria-selected="false" aria-controls="p-svc">Diensten</button>
+      <button class="tab" role="tab" id="t-hours" aria-selected="false" aria-controls="p-hours">Openingstijden</button>
+    </div>
+    <div id="p-appts" role="tabpanel" aria-labelledby="t-appts"></div>
+    <div id="p-svc" role="tabpanel" aria-labelledby="t-svc" class="hidden"></div>
+    <div id="p-hours" role="tabpanel" aria-labelledby="t-hours" class="hidden"></div>
+  </section>
+</main>
+<script src="/js/common.js"></script>
+<script src="/js/dashboard.js"></script>
+</body>
+</html>

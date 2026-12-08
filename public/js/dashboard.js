@@ -1,0 +1,118 @@
+'use strict';
+(function () {
+  const { el, euro, dateNL, api, clear } = AK;
+  const $ = (id) => document.getElementById(id);
+  const DAYS = ['Zondag', 'Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag'];
+  const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const STATUS = { confirmed: ['Bevestigd', 'ok'], pending: ['Wacht op betaling', 'warn'], cancelled: ['Geannuleerd', 'err'] };
+  let data = null;
+
+  async function load() {
+    try { data = await api('/api/admin/data'); } catch (e) {
+      if (e.status === 401) { $('login').classList.remove('hidden'); $('dash').classList.add('hidden'); $('logout').classList.add('hidden'); return; }
+      $('login').classList.remove('hidden'); $('login-msg').append(el('p', { class: 'msg err', text: e.message })); return;
+    }
+    $('login').classList.add('hidden'); $('dash').classList.remove('hidden'); $('logout').classList.remove('hidden');
+    $('dash-title').textContent = data.business.name;
+    const link = $('biz-link'); link.href = '/b/' + data.business.slug; link.classList.remove('hidden');
+    renderAppts(); renderServices(); renderHours();
+  }
+
+  $('login-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); clear($('login-msg'));
+    try { await api('/api/admin/login', { method: 'POST', body: { password: $('pw').value } }); $('pw').value = ''; load(); }
+    catch (e) { $('login-msg').append(el('p', { class: 'msg err', text: e.message })); }
+  });
+  $('logout').addEventListener('click', async () => { await api('/api/admin/logout', { method: 'POST', body: {} }).catch(() => {}); location.reload(); });
+
+  const tabs = ['appts', 'svc', 'hours'];
+  tabs.forEach((t) => $('t-' + t).addEventListener('click', () => {
+    tabs.forEach((x) => { $('t-' + x).setAttribute('aria-selected', String(x === t)); $('p-' + x).classList.toggle('hidden', x !== t); });
+  }));
+
+  function note(parent, text, ok) { const old = parent.querySelector('.note'); if (old) old.remove(); parent.prepend(el('p', { class: 'note msg ' + (ok ? 'ok' : 'err'), role: 'alert', text })); }
+
+  function renderAppts() {
+    const root = $('p-appts'); clear(root);
+    const upcoming = data.appointments.filter((a) => a.date >= data.today && a.status !== 'cancelled');
+    const rest = data.appointments.filter((a) => !(a.date >= data.today && a.status !== 'cancelled')).reverse();
+    root.append(el('div', { class: 'cards' }, 
+      el('div', { class: 'card' }, el('strong', { text: String(upcoming.filter((a) => a.status === 'confirmed').length) }), ' bevestigde afspraken op komst'),
+      el('div', { class: 'card' }, el('strong', { text: euro(upcoming.filter((a) => a.status === 'confirmed').reduce((s, a) => s + a.deposit, 0)) }), ' aan aanbetalingen (demo)')));
+    root.append(table('Aankomende afspraken', upcoming, true), table('Eerdere en geannuleerde afspraken', rest, false));
+  }
+  function table(title, rows, canCancel) {
+    const wrap = el('section', { class: 'panel' }, el('h2', { text: title }));
+    if (!rows.length) { wrap.append(el('p', { class: 'muted', text: 'Geen afspraken.' })); return wrap; }
+    const tb = el('tbody');
+    rows.forEach((a) => {
+      const [label, cls] = STATUS[a.status] || [a.status, ''];
+      const act = el('td');
+      if (canCancel) act.append(el('button', { class: 'btn small danger', type: 'button', text: 'Annuleren', 'aria-label': 'Afspraak van ' + a.name + ' annuleren', onclick: async () => {
+        if (!confirm('Afspraak van ' + a.name + ' annuleren? De tijd komt weer vrij.')) return;
+        try { await api('/api/admin/appointments/' + a.id + '/cancel', { method: 'POST', body: {} }); await load(); } catch (e) { note(wrap, e.message); }
+      } }));
+      tb.append(el('tr', {}, el('td', { text: dateNL(a.date) + ' ' + a.start + '–' + a.end }), el('td', { text: a.serviceName }),
+        el('td', {}, a.name, el('br'), el('small', { class: 'muted', text: a.email + ' · ' + a.phone })),
+        el('td', { text: euro(a.deposit) + ' / ' + euro(a.price) }), el('td', {}, el('span', { class: 'badge ' + cls, text: label })), act));
+    });
+    wrap.append(el('div', { class: 'table-scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Wanneer', 'Dienst', 'Klant', 'Aanbetaling / prijs', 'Status', ''].map((h) => el('th', { text: h })))), tb)));
+    return wrap;
+  }
+
+  function renderServices() {
+    const root = $('p-svc'); clear(root);
+    const list = el('section', { class: 'panel' }, el('h2', { text: 'Diensten' }));
+    data.services.forEach((s) => list.append(serviceForm(s)));
+    root.append(list);
+    const add = el('section', { class: 'panel' }, el('h2', { text: 'Nieuwe dienst toevoegen' }), serviceForm(null));
+    root.append(add);
+  }
+  function serviceForm(s) {
+    const v = s || { name: '', duration: 30, price: 2500, depositPercent: 30 };
+    const uid = 'f' + Math.random().toString(36).slice(2, 8);
+    const inp = (key, label, type, val, extra = {}) => el('div', {}, el('label', { for: uid + key, text: label }), el('input', { id: uid + key, type, value: val, required: true, ...extra }));
+    const name = inp('n', 'Naam', 'text', v.name, { maxlength: '60' });
+    const dur = inp('d', 'Duur (min)', 'number', v.duration, { min: '5', max: '480', step: '5' });
+    const price = inp('p', 'Prijs (€)', 'number', (v.price / 100).toFixed(2), { min: '0', max: '1000', step: '0.01' });
+    const pct = inp('c', 'Aanbetaling (%)', 'number', v.depositPercent, { min: '0', max: '100', step: '1' });
+    const f = el('form', { class: 'form-grid' }, name, dur, price, pct);
+    const body = () => ({ name: name.querySelector('input').value, duration: Number(dur.querySelector('input').value), price: Math.round(Number(price.querySelector('input').value.replace(',', '.')) * 100), depositPercent: Number(pct.querySelector('input').value) });
+    f.append(el('button', { class: 'btn small', type: 'submit', text: s ? 'Opslaan' : 'Toevoegen' }));
+    if (s) f.append(el('button', { class: 'btn small danger', type: 'button', text: 'Verwijderen', onclick: async () => {
+      if (!confirm('Dienst "' + s.name + '" verwijderen? Bestaande afspraken blijven staan.')) return;
+      try { await api('/api/admin/services/' + s.id, { method: 'DELETE' }); await load(); } catch (e) { note(f.parentNode, e.message); }
+    } }));
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        await api(s ? '/api/admin/services/' + s.id : '/api/admin/services', { method: s ? 'PUT' : 'POST', body: body() });
+        await load(); if (!s) $('t-svc').click();
+      } catch (e) { note(f.parentNode, e.message); }
+    });
+    return el('div', { class: s ? 'svc-row' : '' }, f);
+  }
+
+  function renderHours() {
+    const root = $('p-hours'); clear(root);
+    const panel = el('section', { class: 'panel' }, el('h2', { text: 'Openingstijden' }));
+    const rows = {};
+    DAY_ORDER.forEach((d) => {
+      const h = data.hours[d];
+      const open = el('input', { type: 'time', value: h ? h.open : '09:00', 'aria-label': DAYS[d] + ' open', required: true });
+      const close = el('input', { type: 'time', value: h ? h.close : '18:00', 'aria-label': DAYS[d] + ' dicht', required: true });
+      const closed = el('input', { type: 'checkbox', id: 'cl' + d, checked: !h });
+      const sync = () => { open.disabled = close.disabled = closed.checked; };
+      closed.addEventListener('change', sync); sync();
+      rows[d] = { open, close, closed };
+      panel.append(el('div', { class: 'hours-row' }, el('strong', { text: DAYS[d] }), open, close, el('label', { class: 'chk', for: 'cl' + d }, closed, 'Gesloten')));
+    });
+    panel.append(el('button', { class: 'btn', type: 'button', text: 'Openingstijden opslaan', onclick: async () => {
+      const hours = {};
+      DAY_ORDER.forEach((d) => { const r = rows[d]; hours[d] = r.closed.checked ? null : { open: r.open.value, close: r.close.value }; });
+      try { await api('/api/admin/hours', { method: 'PUT', body: { hours } }); note(panel, 'Openingstijden opgeslagen.', true); } catch (e) { note(panel, e.message); }
+    } }));
+    root.append(panel);
+  }
+  load();
+})();
