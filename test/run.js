@@ -35,6 +35,9 @@ const { startServer, ok, findDate } = require('./helpers');
 
     // ---- accounts ----
     assert.equal((await j('/api/admin/data')).s, 401); ok('dashboard zonder login = 401');
+    const page = await (await fetch(S.base + '/dashboard')).text();
+    const script = page.match(/src="(\/js\/dashboard\.js\?v=[a-f0-9]{10})"/);
+    assert(script); assert.equal((await fetch(S.base + script[1])).status, 200); ok('scripts hebben een versie in hun adres');
     assert.equal((await j('/api/auth/login', { method: 'POST', body: { email: 'x@example.nl', password: 'demo' } })).s, 401);
     const reg = (email, salon, pw = 'een-lang-wachtwoord') => j('/api/auth/register', { method: 'POST', body: { salonName: salon, city: 'Utrecht', email, password: pw } });
     assert.equal((await reg('kort@example.nl', 'Kort', 'kort')).s, 400);

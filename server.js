@@ -475,11 +475,20 @@ async function api(req, res, url) {
 }
 
 // ---------- statische bestanden ----------
+// Een proxy ervoor (Cloudflare) laat browsers .js en .css uren bewaren. Met een
+// versie in het adres hoort bij een nieuwe pagina altijd ook het nieuwe script.
+const versions = new Map();
+const versionOf = (url) => {
+  if (!versions.has(url)) versions.set(url, crypto.createHash('sha256').update(fs.readFileSync(path.join(PUBLIC, url))).digest('hex').slice(0, 10));
+  return versions.get(url);
+};
+const versioned = (html) => html.replace(/(src|href)="(\/(?:js|css)\/[\w-]+\.(?:js|css))"/g, (m, attr, url) => `${attr}="${url}?v=${versionOf(url)}"`);
+
 function serveFile(req, res, file, status = 200) {
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Niet gevonden', { 'Content-Type': 'text/plain; charset=utf-8' });
     const ext = path.extname(file).toLowerCase();
-    send(res, status, req.method === 'HEAD' ? '' : data, {
+    send(res, status, req.method === 'HEAD' ? '' : ext === '.html' ? versioned(data.toString('utf8')) : data, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': 'no-cache'
     });
