@@ -26,7 +26,14 @@ Open daarna <http://localhost:3000>.
 | `PORT` | `3000` | Poort (de server luistert op `0.0.0.0`) |
 | `ADMIN_PASSWORD` | `demo` | Wachtwoord voor `/dashboard`. **De standaardwaarde `demo` is alleen voor de demo. Zet altijd een eigen wachtwoord als je dit online zet.** |
 | `DATA_DIR` | `./data` | Map voor `db.json` (wordt automatisch aangemaakt, staat in `.gitignore`) |
-| `PAYMENT_PROVIDER` | `mock` | Betaalprovider; alleen `mock` is ingebouwd |
+| `PAYMENT_PROVIDER` | `mock`, of `stripe` zodra `STRIPE_SECRET_KEY` gezet is | Betaalprovider |
+| `BASE_URL` | – | Publieke URL (bijv. `https://afspraakklaar.stratahost.xyz`), gebruikt voor Stripe-terugkeer-URL's |
+| `STRIPE_SECRET_KEY` | – | Stripe-sleutel van het platform (alleen als omgevingsvariabele) |
+| `STRIPE_WEBHOOK_SECRET` | – | Webhook-geheim, "je eigen account" |
+| `STRIPE_CONNECT_WEBHOOK_SECRET` | – | Webhook-geheim, "gekoppelde accounts" |
+| `PLATFORM_PRICE_CENTS` | `3509` | Maandprijs abonnement incl. btw |
+
+Zie `.env.example`. Let op: alleen de demosalon (`demo-barbershop`) gebruikt altijd de nagebootste betaling; echte salons betalen via Stripe naar hun eigen account.
 | `BOOKING_RATE_LIMIT` | `10` | Max. boekpogingen per IP per 10 minuten |
 | `TRUST_PROXY` | – | Zet op `1` achter een reverse proxy (gebruikt `X-Forwarded-For`/`-Proto`, zet `Secure` op de cookie) |
 
