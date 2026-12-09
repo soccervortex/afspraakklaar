@@ -169,6 +169,17 @@ async function cancelAppointment(slug, id) {
   return true;
 }
 
+// Alleen tellingen, geen persoonsgegevens. De demo-salon (zonder eigenaar) telt niet mee.
+async function stats() {
+  await expirePending();
+  const one = async (sql) => Number((await q(sql)).rows[0].n);
+  return {
+    kappers: await one('SELECT COUNT(*) AS n FROM businesses WHERE user_id IS NOT NULL'),
+    boekingen: await one("SELECT COUNT(*) AS n FROM appointments a JOIN businesses b ON b.slug = a.business_slug WHERE b.user_id IS NOT NULL AND a.status <> 'expired'"),
+    betalingen: await one("SELECT COUNT(*) AS n FROM appointments a JOIN businesses b ON b.slug = a.business_slug WHERE b.user_id IS NOT NULL AND a.status = 'confirmed' AND a.payment_provider = 'stripe'")
+  };
+}
+
 // Eenvoudige slot per sleutel zodat controle + reservering van een tijd niet door elkaar lopen.
 const locks = new Map();
 function withLock(key, fn) {
@@ -185,5 +196,5 @@ module.exports = { listSlugs,
   findUserByEmail, registerUser, createSession, sessionUser, deleteSession,
   getBusiness, getBusinessByUser, countServices, addService, updateService, deleteService, setHours,
   setBilling, slugByStripeAccount, slugBySubscription,
-  appointmentsOnDate, insertAppointment, getAppointment, setAppointmentStatus, setAppointmentPayment, listAppointments, cancelAppointment
+  appointmentsOnDate, insertAppointment, getAppointment, setAppointmentStatus, setAppointmentPayment, listAppointments, cancelAppointment, stats
 };

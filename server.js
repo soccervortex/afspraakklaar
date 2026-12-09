@@ -16,6 +16,7 @@ const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const BASE_URL = (process.env.BASE_URL || '').trim().replace(/\/+$/, '');
 const PUBLIC = path.join(__dirname, 'public');
 const SESSION_MS = 14 * 24 * 3600 * 1000;
+const STATS_TOKEN = (process.env.STATS_TOKEN || '').trim(); // leeg = /api/stats uit
 const provider = getProvider();
 const mockProvider = require('./src/payments').mock;
 
@@ -276,6 +277,15 @@ async function api(req, res, url) {
     try { ev = provider.verifyWebhook(raw, req.headers['stripe-signature']); } catch (e) { return fail(res, e.status || 400, e.message); }
     await handleStripeEvent(ev); // bij een fout: 500, Stripe probeert het later opnieuw
     return json(res, 200, { received: true });
+  }
+
+  // ----- statistieken: alleen tellingen, achter een token uit STATS_TOKEN -----
+  if (p === '/api/stats' && m === 'GET') {
+    if (!STATS_TOKEN) return fail(res, 404, 'Niet beschikbaar.');
+    const given = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer /, ''));
+    const want = Buffer.from(STATS_TOKEN);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return fail(res, 401, 'Geen toegang.');
+    return json(res, 200, await store.stats());
   }
 
   // ----- accounts -----

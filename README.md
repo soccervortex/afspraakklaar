@@ -35,6 +35,7 @@ Open daarna <http://localhost:3000>.
 
 Zie `.env.example`. Let op: alleen de demosalon (`demo-barbershop`) gebruikt altijd de nagebootste betaling; echte salons betalen via Stripe naar hun eigen account.
 | `BOOKING_RATE_LIMIT` | `10` | Max. boekpogingen per IP per 10 minuten |
+| `STATS_TOKEN` | – (uit) | Zet `GET /api/stats` aan (alleen tellingen: kappers, boekingen, betalingen); aanroepen met `Authorization: Bearer <token>` |
 | `TRUST_PROXY` | – | Zet op `1` achter een reverse proxy (gebruikt `X-Forwarded-For`/`-Proto`, zet `Secure` op de cookie) |
 
 ## Wat werkt
