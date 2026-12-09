@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const store = require('./src/store');
 const auth = require('./src/auth');
 const { BLOCKING, availableSlots, validDate, toMin, fromMin, nowNL } = require('./src/slots');
+const seo = require('./src/seo');
 const { getProvider, MIN_DEPOSIT_CENTS } = require('./src/payments');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -36,7 +37,7 @@ function send(res, status, body, headers = {}) {
   res.end(body);
 }
 function json(res, status, obj, headers = {}) {
-  send(res, status, JSON.stringify(obj), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  send(res, status, JSON.stringify(obj), { 'X-Robots-Tag': 'noindex', 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
 }
 const fail = (res, status, msg, extra = {}) => json(res, status, { error: msg, ...extra });
 
@@ -484,13 +485,15 @@ const versionOf = (url) => {
 };
 const versioned = (html) => html.replace(/(src|href)="(\/(?:js|css)\/[\w-]+\.(?:js|css))"/g, (m, attr, url) => `${attr}="${url}?v=${versionOf(url)}"`);
 
-function serveFile(req, res, file, status = 200) {
+function serveFile(req, res, file, status = 200, seoHead = null, noindex = false) {
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Niet gevonden', { 'Content-Type': 'text/plain; charset=utf-8' });
     const ext = path.extname(file).toLowerCase();
-    send(res, status, req.method === 'HEAD' ? '' : ext === '.html' ? versioned(data.toString('utf8')) : data, {
+    const html = () => versioned(data.toString('utf8')).replace('<!--SEO-->', () => seoHead || '');
+    send(res, status, req.method === 'HEAD' ? '' : ext === '.html' ? html() : data, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache'
+      'Cache-Control': 'no-cache',
+      ...(noindex ? { 'X-Robots-Tag': 'noindex, nofollow' } : {})
     });
   });
 }
@@ -515,18 +518,24 @@ function route(req, res) {
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Methode niet toegestaan');
 
-  if (p === '/') return serveFile(req, res, path.join(PUBLIC, 'index.html'));
+  const notFound = () => serveFile(req, res, path.join(PUBLIC, '404.html'), 404, seo.PAGES.notFound(), true);
+  if (p === '/robots.txt') return send(res, 200, req.method === 'HEAD' ? '' : seo.robotsTxt(), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+  if (p === '/sitemap.xml') {
+    return store.listSlugs().then((slugs) => send(res, 200, req.method === 'HEAD' ? '' : seo.sitemapXml(slugs), { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }),
+      () => send(res, 500, 'Serverfout'));
+  }
+  if (p === '/') return serveFile(req, res, path.join(PUBLIC, 'index.html'), 200, seo.PAGES.home());
   if (/^\/b\/[a-z0-9-]{1,60}\/?$/.test(p)) {
     return store.getBusiness(p.split('/')[2]).then((b) => (b
-      ? serveFile(req, res, path.join(PUBLIC, 'booking.html'))
-      : serveFile(req, res, path.join(PUBLIC, '404.html'), 404)), () => send(res, 500, 'Serverfout'));
+      ? serveFile(req, res, path.join(PUBLIC, 'booking.html'), 200, seo.PAGES.salon(b), url.searchParams.has('bevestiging'))
+      : notFound()), () => send(res, 500, 'Serverfout'));
   }
-  if (/^\/pay\/[a-f0-9]{24}$/.test(p)) return serveFile(req, res, path.join(PUBLIC, 'pay.html'));
-  if (p === '/dashboard' || p === '/dashboard/') return serveFile(req, res, path.join(PUBLIC, 'dashboard.html'));
+  if (/^\/pay\/[a-f0-9]{24}$/.test(p)) return serveFile(req, res, path.join(PUBLIC, 'pay.html'), 200, seo.PAGES.pay(), true);
+  if (p === '/dashboard' || p === '/dashboard/') return serveFile(req, res, path.join(PUBLIC, 'dashboard.html'), 200, seo.PAGES.dashboard(), true);
 
   const file = path.normalize(path.join(PUBLIC, p));
-  if (!file.startsWith(PUBLIC + path.sep) || path.extname(file) === '.html') return serveFile(req, res, path.join(PUBLIC, '404.html'), 404);
-  fs.stat(file, (err, st) => (err || !st.isFile() ? serveFile(req, res, path.join(PUBLIC, '404.html'), 404) : serveFile(req, res, file)));
+  if (!file.startsWith(PUBLIC + path.sep) || path.extname(file) === '.html') return notFound();
+  fs.stat(file, (err, st) => (err || !st.isFile() ? notFound() : serveFile(req, res, file)));
 }
 
 const server = http.createServer(route);

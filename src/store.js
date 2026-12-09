@@ -102,6 +102,7 @@ async function getBusiness(slug) {
     subCheckout: r.sub_checkout, subId: r.sub_id, subCustomer: r.sub_customer, subStatus: r.sub_status
   };
 }
+const listSlugs = async () => (await q('SELECT slug FROM businesses ORDER BY slug')).rows.map((r) => r.slug);
 const getBusinessByUser = async (userId) => {
   const r = (await q('SELECT slug FROM businesses WHERE user_id = $1', [userId])).rows[0];
   return r ? getBusiness(r.slug) : null;
@@ -179,7 +180,7 @@ function withLock(key, fn) {
   return run;
 }
 
-module.exports = {
+module.exports = { listSlugs,
   init, close, newId, withLock, slugify,
   findUserByEmail, registerUser, createSession, sessionUser, deleteSession,
   getBusiness, getBusinessByUser, countServices, addService, updateService, deleteService, setHours,
