@@ -485,11 +485,15 @@ const versionOf = (url) => {
 };
 const versioned = (html) => html.replace(/(src|href)="(\/(?:js|css)\/[\w-]+\.(?:js|css))"/g, (m, attr, url) => `${attr}="${url}?v=${versionOf(url)}"`);
 
-function serveFile(req, res, file, status = 200, seoHead = null, noindex = false) {
+function serveFile(req, res, file, status = 200, seoHead = null, noindex = false, fill = null) {
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Niet gevonden', { 'Content-Type': 'text/plain; charset=utf-8' });
     const ext = path.extname(file).toLowerCase();
-    const html = () => versioned(data.toString('utf8')).replace('<!--SEO-->', () => seoHead || '');
+    const html = () => {
+      let out = versioned(data.toString('utf8')).replace('<!--SEO-->', () => seoHead || '');
+      if (fill) for (const k of Object.keys(fill)) out = out.split(k).join(fill[k]);
+      return out;
+    };
     send(res, status, req.method === 'HEAD' ? '' : ext === '.html' ? html() : data, {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       'Cache-Control': 'no-cache',
@@ -527,7 +531,7 @@ function route(req, res) {
   if (p === '/') return serveFile(req, res, path.join(PUBLIC, 'index.html'), 200, seo.PAGES.home());
   if (/^\/b\/[a-z0-9-]{1,60}\/?$/.test(p)) {
     return store.getBusiness(p.split('/')[2]).then((b) => (b
-      ? serveFile(req, res, path.join(PUBLIC, 'booking.html'), 200, seo.PAGES.salon(b), url.searchParams.has('bevestiging'))
+      ? serveFile(req, res, path.join(PUBLIC, 'booking.html'), 200, seo.PAGES.salon(b), url.searchParams.has('bevestiging'), seo.salonContent(b))
       : notFound()), () => send(res, 500, 'Serverfout'));
   }
   if (/^\/pay\/[a-f0-9]{24}$/.test(p)) return serveFile(req, res, path.join(PUBLIC, 'pay.html'), 200, seo.PAGES.pay(), true);

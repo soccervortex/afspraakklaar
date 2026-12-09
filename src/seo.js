@@ -72,6 +72,27 @@ const PAGES = {
   }
 };
 
+const eur = (c) => '€\u00a0' + (Number(c) / 100).toFixed(2).replace('.', ',');
+const mins = (m) => Number(m) + ' min';
+
+// Server-side inhoud van de salonpagina, zodat zoekmachines ook zonder JavaScript echte tekst zien.
+// Alle waarden gaan door esc(). booking.js haalt #ssr-info weg zodra de boekingsmodule geladen is.
+function salonContent(b) {
+  const where = b.city ? ` in ${b.city}` : '';
+  const desc = [b.city, b.description].filter(Boolean).join(' · ');
+  const rows = (b.services || []).map((s) => {
+    const dep = Math.round((Number(s.price) * Number(s.depositPercent || 0)) / 100);
+    return `<li><strong>${esc(s.name)}</strong>: ${esc(mins(s.duration))}, ${esc(eur(s.price))}` +
+      (dep > 0 ? `, aanbetaling ${esc(eur(dep))}` : ', geen aanbetaling') + '</li>';
+  }).join('');
+  const info = '<section id="ssr-info" class="panel">' +
+    `<h2>Diensten en prijzen${esc(where)}</h2>` +
+    (rows ? `<ul>${rows}</ul>` : '<p>De diensten van deze salon volgen binnenkort.</p>') +
+    `<p>Boek online een afspraak bij ${esc(b.name)}${esc(where)}. Je betaalt de aanbetaling veilig met iDEAL en de rest op locatie.</p>` +
+    '</section>';
+  return { '<!--BIZ_NAME-->': esc(b.name), '<!--BIZ_DESC-->': esc(desc), '<!--SSR-->': info };
+}
+
 const robotsTxt = () => [
   'User-agent: *', 'Allow: /', 'Disallow: /dashboard', 'Disallow: /api/', 'Disallow: /pay/', 'Disallow: /admin', 'Disallow: /login', 'Disallow: /*?bevestiging=', '',
   `Sitemap: ${baseUrl()}/sitemap.xml`, ''
@@ -83,4 +104,4 @@ const sitemapXml = (slugs) => {
     urls.map((u) => `  <url><loc>${esc(baseUrl() + u)}</loc><changefreq>${u === '/' ? 'monthly' : 'weekly'}</changefreq><priority>${u === '/' ? '1.0' : '0.6'}</priority></url>`).join('\n') + '\n</urlset>\n';
 };
 
-module.exports = { PAGES, robotsTxt, sitemapXml, baseUrl };
+module.exports = { PAGES, salonContent, robotsTxt, sitemapXml, baseUrl };

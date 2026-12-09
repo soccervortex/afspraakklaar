@@ -10,6 +10,7 @@
     try {
       st.biz = await api('/api/b/' + encodeURIComponent(slug));
     } catch (e) { app.append(el('p', { class: 'msg err', text: e.message })); return; }
+    const ssr = document.getElementById('ssr-info'); if (ssr) ssr.remove();
     if (st.biz.demo) document.getElementById('demo-banner').classList.remove('hidden');
     document.title = 'Afspraak maken bij ' + st.biz.name + ' – AfspraakKlaar';
     document.getElementById('biz-name').textContent = st.biz.name;

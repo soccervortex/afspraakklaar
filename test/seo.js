@@ -15,6 +15,8 @@ const { startServer, ok } = require('./helpers');
     assert(t.includes('rel="canonical" href="https://voorbeeld.nl/"') && t.includes('og:image') && t.includes('twitter:card') && t.includes('SoftwareApplication') && t.includes('lang="nl"')); ok('landingspagina meta');
     r = await get('/b/demo-barbershop'); t = await r.text();
     assert(t.includes('HairSalon') && t.includes('Demo Barbershop') && t.includes('index, follow') && !r.headers.get('x-robots-tag')); ok('salonpagina meta');
+    assert(/<h1[^>]*>Demo Barbershop<\/h1>/.test(t) && !t.includes('Laden…') && t.includes('<li><strong>') && /€\u00a0\d+,\d{2}/.test(t) && t.includes('iDEAL') && /aanbetaling/.test(t)); ok('salonpagina bevat inhoud zonder JavaScript');
+    r = await get('/b/bestaat-niet'); assert.equal(r.status, 404); assert(/noindex/.test(r.headers.get('x-robots-tag'))); ok('onbekende slug geeft 404');
     r = await get('/b/demo-barbershop?bevestiging=1'); assert(/noindex/.test(r.headers.get('x-robots-tag'))); ok('bevestiging noindex');
     r = await get('/dashboard'); t = await r.text(); assert(/noindex/.test(r.headers.get('x-robots-tag')) && t.includes('noindex')); ok('dashboard noindex');
     r = await get('/b/bestaat-niet'); t = await r.text(); assert.equal(r.status, 404); assert(t.includes('noindex')); ok('404 noindex');
