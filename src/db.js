@@ -67,9 +67,16 @@ async function openSqlite(file) {
 
 async function open() {
   const url = process.env.DATABASE_URL;
-  if (isPostgresUrl(url)) return openPostgres(url);
+  if (isPostgresUrl(url)) { console.log('Database: PostgreSQL (DATABASE_URL)'); return openPostgres(url); }
+  if (url && !/^sqlite:/i.test(url)) console.warn('WAARSCHUWING: DATABASE_URL is gezet maar is geen postgres://-adres; genegeerd.');
   const dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   const file = url && /^sqlite:/i.test(url) ? url.replace(/^sqlite:(\/\/)?/i, '') : path.join(dataDir, 'afspraakklaar.sqlite');
+  const persistent = !!process.env.DATA_DIR || (url && /^sqlite:/i.test(url));
+  console.log(`Database: SQLite (${file})`);
+  console.warn('WAARSCHUWING: geen DATABASE_URL (PostgreSQL) gezet; de server gebruikt SQLite.' + (persistent
+    ? ' Zorg dat DATA_DIR/het bestand op een permanent volume staat, anders verdwijnen accounts bij een redeploy.'
+    : ' Het bestand staat in de containermap en gaat bij een redeploy VERLOREN (accounts, afspraken, sessies). Zet DATABASE_URL of mount een volume en zet DATA_DIR.'));
+  if (process.env.REQUIRE_PERSISTENT_DB === '1' && !persistent) throw new Error('REQUIRE_PERSISTENT_DB=1 maar geen DATABASE_URL of DATA_DIR gezet; weiger te starten op tijdelijke opslag.');
   return openSqlite(file);
 }
 

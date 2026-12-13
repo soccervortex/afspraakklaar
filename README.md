@@ -23,6 +23,7 @@ Zie `.env.example`. Zet nooit echte sleutels in de repo.
 | `TRUST_PROXY` | | `1` achter een reverse proxy |
 | `DATABASE_URL` | SQLite in `DATA_DIR` | PostgreSQL-adres |
 | `DATA_DIR` | `./data` | Map voor SQLite |
+| `REQUIRE_PERSISTENT_DB` | | `1` = weiger te starten op SQLite zonder `DATA_DIR`/`DATABASE_URL` |
 | `SEED_DEMO` | aan | `0` = geen demosalon aanmaken |
 | `STRIPE_SECRET_KEY` | | Platformsleutel (Connect aan). Zonder sleutel: nagebootste betaling voor lokaal testen |
 | `STRIPE_WEBHOOK_SECRET` | | Webhook "je eigen account" (abonnementen) |
