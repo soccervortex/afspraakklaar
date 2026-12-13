@@ -67,7 +67,7 @@ const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10
     assert.equal(to('ander@example.nl').length, 0); ok('geen herinnering te vroeg');
     await sleep(1500);
     assert.equal(mails().length, got.length); ok('niets dubbel verstuurd (vlag in de database)');
-    assert(!got.some((m) => /[—]/.test(m.text + m.subject))); 
+    assert(!got.some((m) => /\u2014/.test(m.text + m.subject))); 
 
     // ---- wachtlijst ----
     const closed = {}; for (let d = 0; d < 7; d++) closed[d] = null;
