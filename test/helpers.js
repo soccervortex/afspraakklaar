@@ -9,7 +9,7 @@ async function startServer(env = {}) {
   const base = 'http://127.0.0.1:' + port;
   const clean = { ...process.env }; for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_CONNECT_WEBHOOK_SECRET', 'PLATFORM_PRICE_CENTS', 'PAYMENT_PROVIDER', 'BASE_URL', 'STRIPE_API_BASE']) delete clean[k];
   const srv = spawn('node', [path.join(__dirname, '..', 'server.js')], { env: { ...clean, PORT: port, DATA_DIR: dir, BOOKING_RATE_LIMIT: '200', ...env } });
-  const o = { base, log: '', srv };
+  const o = { base, dir, log: '', srv };
   srv.stdout.on('data', (d) => (o.log += d)); srv.stderr.on('data', (d) => (o.log += d));
   for (let i = 0; i < 60; i++) { try { await fetch(base); break; } catch { await sleep(100); } }
   o.j = async (p, opt = {}) => {

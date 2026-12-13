@@ -20,6 +20,9 @@
       app.append(el('div', { class: 'panel center' }, el('h2', { text: 'Online boeken is nog niet actief' }), el('p', { text: 'Neem even contact op met de salon om een afspraak te maken.' })));
       return;
     }
+    const qs = new URLSearchParams(location.search);
+    const pre = st.biz.services.find((s) => s.id === qs.get('dienst'));
+    if (pre && /^\d{4}-\d{2}-\d{2}$/.test(qs.get('datum') || '')) { st.service = pre; st.date = qs.get('datum'); }
     render();
   }
 
@@ -89,11 +92,34 @@
       const d = await api(`/api/b/${encodeURIComponent(slug)}/slots?service=${encodeURIComponent(st.service.id)}&date=${encodeURIComponent(st.date)}`);
       if (d.date !== st.date) return;
       clear(box);
-      if (!d.slots.length) { box.append(el('p', { class: 'msg err', text: 'Geen vrije tijden op deze dag. Probeer een andere datum.' })); return; }
+      if (!d.slots.length) { box.append(el('p', { class: 'msg err', text: 'Geen vrije tijden op deze dag. Probeer een andere datum, of zet je op de wachtlijst.' }), waitlistForm()); return; }
       const g = el('div', { class: 'slots', role: 'group', 'aria-label': 'Beschikbare tijden' });
       d.slots.forEach((t) => g.append(el('button', { type: 'button', class: 'slot', 'aria-pressed': String(st.time === t), onclick: () => { st.time = t; render(); document.getElementById('name') && document.getElementById('name').focus(); } , text: t })));
       box.append(g);
     } catch (e) { clear(box); box.append(el('p', { class: 'msg err', text: e.message })); }
+  }
+
+  function waitlistForm() {
+    const f = (id, label, type, ac) => el('div', { class: 'field' }, el('label', { for: 'w-' + id, text: label }),
+      el('input', { id: 'w-' + id, name: id, type, autocomplete: ac, required: true }), el('div', { class: 'err', id: 'w-' + id + '-err', role: 'alert' }));
+    const msg = el('div', { role: 'alert' });
+    const btn = el('button', { class: 'btn', type: 'submit', text: 'Zet me op de wachtlijst' });
+    const wf = el('form', { novalidate: true }, el('h3', { text: 'Wachtlijst' }),
+      el('p', { class: 'muted', text: 'Komt er een plek vrij, dan stuurt de salon je een e-mail met een link om te boeken.' }),
+      f('name', 'Naam', 'text', 'name'), f('email', 'E-mailadres', 'email', 'email'), f('phone', 'Telefoonnummer', 'tel', 'tel'), msg, btn);
+    wf.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      wf.querySelectorAll('.err').forEach((n) => (n.textContent = '')); clear(msg); btn.disabled = true;
+      try {
+        await api(`/api/b/${encodeURIComponent(slug)}/waitlist`, { method: 'POST', body: { serviceId: st.service.id, date: st.date, name: wf.name.value, email: wf.email.value, phone: wf.phone.value } });
+        const box = wf.parentNode; clear(box); box.append(el('p', { class: 'msg ok', role: 'status', text: 'Je staat op de wachtlijst voor ' + dateNL(st.date) + '. Je hoort van de salon als er een plek vrijkomt.' }));
+      } catch (e) {
+        btn.disabled = false;
+        if (e.fields) for (const [k, v] of Object.entries(e.fields)) { const n = document.getElementById('w-' + k + '-err'); if (n) n.textContent = v; }
+        msg.append(el('p', { class: 'msg err', text: e.message }));
+      }
+    });
+    return el('div', { class: 'waitlist' }, wf);
   }
 
   function form() {
@@ -111,6 +137,7 @@
         el('dt', { text: 'Totaalprijs' }), el('dd', { text: euro(s.price) }),
         el('dt', { text: 'Nu te betalen' }), el('dd', { text: euro(s.deposit) }))),
       f('name', 'Naam', 'text', 'name'), f('email', 'E-mailadres', 'email', 'email'), f('phone', 'Telefoonnummer', 'tel', 'tel', 'Bijvoorbeeld 06 12345678'),
+      s.deposit === 0 ? el('p', { class: 'muted', text: 'Heb je eerder een afspraak gemist zonder af te zeggen? Dan is bij deze salon een aanbetaling verplicht.' }) : null,
       msg, btn);
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();

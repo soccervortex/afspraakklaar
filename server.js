@@ -8,6 +8,8 @@ const auth = require('./src/auth');
 const { BLOCKING, availableSlots, validDate, toMin, fromMin, nowNL } = require('./src/slots');
 const seo = require('./src/seo');
 const { getProvider, MIN_DEPOSIT_CENTS } = require('./src/payments');
+const mail = require('./src/mail');
+const reminders = require('./src/reminders');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -117,6 +119,10 @@ const validTime = (s) => typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.te
 
 const publicService = (s) => ({ id: s.id, name: s.name, duration: s.duration, price: s.price, depositPercent: s.depositPercent, deposit: depositOf(s) });
 const depositOf = (s) => Math.round((s.price * s.depositPercent) / 100);
+// Klant met een eerdere no-show: altijd aanbetalen, ook als de salon dat normaal uit heeft staan.
+const NOSHOW_PERCENT = 30;
+const noShowDeposit = (s) => (s.price >= MIN_DEPOSIT_CENTS ? Math.min(s.price, Math.max(MIN_DEPOSIT_CENTS, Math.round((s.price * NOSHOW_PERCENT) / 100))) : 0);
+const validReviewUrl = (u) => u.length <= 300 && noCtrl(u) && /^https:\/\/[^\s/]+\.[^\s/]+/.test(u);
 
 function parseService(b, existingIds) {
   const name = str(b.name);
@@ -353,7 +359,8 @@ async function api(req, res, url) {
     if (Object.keys(errors).length) return fail(res, 400, 'Controleer de ingevulde gegevens.', { fields: errors });
 
     const prov = providerFor(b);
-    const deposit = depositOf(svc);
+    let deposit = depositOf(svc);
+    if (deposit === 0 && await store.hasNoShow(b.slug, email, phone)) deposit = noShowDeposit(svc);
     if (!bookable(b, deposit)) return fail(res, 409, NOT_YET);
     const id = store.newId();
     // Controle + reservering onder een slot per salon => geen dubbele boeking.
@@ -376,12 +383,31 @@ async function api(req, res, url) {
     try {
       const pay = await prov.createPayment({ bookingId: id, amountCents: deposit, description: `Aanbetaling ${svc.name} bij ${b.name}`, successUrl: done, cancelUrl: done, customerEmail: email, account: b.stripeAccount, salonName: b.name });
       await store.setAppointmentPayment(id, pay.providerId, pay.checkoutUrl, prov.name === 'stripe' ? b.stripeAccount : null);
-      return json(res, 201, { id, status: 'pending', next: pay.checkoutUrl });
+      return json(res, 201, { id, status: 'pending', next: pay.checkoutUrl, depositRequired: deposit > depositOf(svc) });
     } catch (e) {
       await store.setAppointmentStatus(id, 'cancelled');
       console.error('Betaling aanmaken mislukt:', e.message);
       return fail(res, 502, 'Betaling starten is mislukt. Probeer het later opnieuw.');
     }
+  }
+
+  if ((r = p.match(/^\/api\/b\/([a-z0-9-]{1,60})\/waitlist$/)) && m === 'POST') {
+    if (limited('wait:' + clientIp(req), 10, 60 * 60e3)) return fail(res, 429, 'Te veel pogingen. Probeer het later opnieuw.');
+    const body = await readBody(req);
+    const b = await store.getBusiness(r[1]);
+    if (!b) return fail(res, 404, 'Bedrijf niet gevonden.');
+    const svc = b.services.find((s) => s.id === body.serviceId);
+    const name = str(body.name), email = str(body.email).toLowerCase(), phone = str(body.phone);
+    const errors = {};
+    if (!svc) errors.serviceId = 'Kies een dienst.';
+    if (!validDate(body.date) || body.date < nowNL().date) errors.date = 'Kies een geldige datum.';
+    if (!validName(name, 2, 80)) errors.name = 'Vul je naam in (2 tot 80 tekens, geen < of >).';
+    if (!validEmail(email)) errors.email = 'Vul een geldig e-mailadres in.';
+    if (!validPhone(phone)) errors.phone = 'Vul een geldig telefoonnummer in.';
+    if (Object.keys(errors).length) return fail(res, 400, 'Controleer de ingevulde gegevens.', { fields: errors });
+    if (availableSlots(b, await store.appointmentsOnDate(b.slug, body.date), svc, body.date).length) return fail(res, 409, 'Er zijn nog vrije tijden op deze dag. Kies er een om te boeken.');
+    if (!(await store.addWaitlist({ slug: b.slug, serviceId: svc.id, serviceName: svc.name, date: body.date, name, email, phone }))) return fail(res, 409, 'Je staat al op de wachtlijst voor deze dag, of de wachtlijst is vol.');
+    return json(res, 201, { ok: true });
   }
 
   if ((r = p.match(/^\/api\/bookings\/([a-f0-9]{24})$/)) && m === 'GET') {
@@ -448,7 +474,7 @@ async function api(req, res, url) {
 
     if (p === '/api/admin/data' && m === 'GET') {
       b = await refreshBilling(b);
-      return json(res, 200, { user: { email: user.email }, business: { slug: b.slug, name: b.name }, services: b.services.map(publicService), hours: b.hours, appointments: await store.listAppointments(b.slug), today: nowNL().date, demo: provider.name === 'mock', stripeTest: !!provider.testMode, billing: billingOf(b) });
+      return json(res, 200, { user: { email: user.email }, business: { slug: b.slug, name: b.name }, services: b.services.map(publicService), hours: b.hours, appointments: await store.listAppointments(b.slug), waitlist: await store.listWaitlist(b.slug, nowNL().date), settings: { reviewUrl: b.reviewUrl }, today: nowNL().date, demo: provider.name === 'mock', stripeTest: !!provider.testMode, billing: billingOf(b) });
     }
     if (p === '/api/admin/services' && m === 'POST') {
       const r2 = parseService(await readBody(req));
@@ -476,6 +502,30 @@ async function api(req, res, url) {
       if (r2.error) return fail(res, 400, r2.error);
       await store.setHours(b.slug, r2.value);
       return json(res, 200, { ok: true });
+    }
+    if (p === '/api/admin/settings' && m === 'PUT') {
+      const reviewUrl = str((await readBody(req)).reviewUrl);
+      if (reviewUrl && !validReviewUrl(reviewUrl)) return fail(res, 400, 'Vul een geldige link in die begint met https://');
+      await store.setReviewUrl(b.slug, reviewUrl);
+      return json(res, 200, { ok: true });
+    }
+    if ((r = p.match(/^\/api\/admin\/appointments\/([a-f0-9]{24})\/(noshow|undo-noshow)$/)) && m === 'POST') {
+      const a = await store.getAppointment(r[1]);
+      if (!a || a.businessSlug !== b.slug) return fail(res, 404, 'Afspraak niet gevonden.');
+      const now = nowNL();
+      if (r[2] === 'noshow' && (a.date > now.date || (a.date === now.date && toMin(a.start) > now.minutes))) return fail(res, 409, 'Deze afspraak is nog niet begonnen.');
+      if (!(await store.setNoShow(b.slug, a.id, r[2] === 'noshow'))) return fail(res, 409, r[2] === 'noshow' ? 'Alleen een bevestigde afspraak kan als no-show worden gemarkeerd.' : 'Deze afspraak is geen no-show.');
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/api/admin/waitlist/invite' && m === 'POST') {
+      const body = await readBody(req);
+      if (!b.services.some((s) => s.id === body.serviceId) || !validDate(body.date)) return fail(res, 400, 'Ongeldige dienst of datum.');
+      const w = await store.inviteFirst(b.slug, body.serviceId, body.date);
+      if (!w) return fail(res, 404, 'Er staat niemand meer op de wachtlijst voor deze dag.');
+      const link = `${baseUrl(req)}/b/${b.slug}?dienst=${encodeURIComponent(w.serviceId)}&datum=${w.date}`;
+      try { await mail.send({ to: w.email, ...reminders.inviteText(w, b.name, link) }); }
+      catch (e) { await store.uninvite(w.id); console.error('Uitnodiging mailen mislukt:', e.message); return fail(res, 502, 'De uitnodiging kon niet worden verstuurd. Probeer het later opnieuw.'); }
+      return json(res, 200, { ok: true, invited: w.name });
     }
     if ((r = p.match(/^\/api\/admin\/appointments\/([a-f0-9]{24})\/cancel$/)) && m === 'POST') {
       if (!(await store.cancelAppointment(b.slug, r[1]))) return fail(res, 404, 'Afspraak niet gevonden.');
@@ -554,6 +604,7 @@ function route(req, res) {
 
 const server = http.createServer(route);
 store.init().then(() => {
+  reminders.start(Number(process.env.REMINDER_INTERVAL_MS) || 60e3);
   server.listen(PORT, HOST, () => {
     console.log(`AfspraakKlaar draait op http://${HOST}:${PORT}  (betaalprovider: ${provider.name}${provider.testMode ? ', testmodus' : ''})`);
     if (provider.name === 'mock') console.log('LET OP: geen STRIPE_SECRET_KEY gezet; nagebootste demo-betaling is actief (geen echt geld).');

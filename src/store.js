@@ -99,7 +99,7 @@ async function getBusiness(slug) {
   return {
     slug: r.slug, userId: r.user_id, name: r.name, city: r.city, description: r.description, hours: JSON.parse(r.hours), services,
     stripeAccount: r.stripe_account, stripeReady: !!Number(r.stripe_ready),
-    subCheckout: r.sub_checkout, subId: r.sub_id, subCustomer: r.sub_customer, subStatus: r.sub_status
+    subCheckout: r.sub_checkout, subId: r.sub_id, subCustomer: r.sub_customer, subStatus: r.sub_status, reviewUrl: r.review_url || ''
   };
 }
 const listSlugs = async () => (await q('SELECT slug FROM businesses ORDER BY slug')).rows.map((r) => r.slug);
@@ -116,6 +116,8 @@ const addService = async (slug, s) => {
 const updateService = async (slug, id, s) => (await q('UPDATE services SET name=$1, duration=$2, price=$3, deposit_percent=$4 WHERE id=$5 AND business_slug=$6', [s.name, s.duration, s.price, s.depositPercent, id, slug])).count > 0;
 const deleteService = async (slug, id) => (await q('DELETE FROM services WHERE id=$1 AND business_slug=$2', [id, slug])).count > 0;
 const setHours = (slug, hours) => q('UPDATE businesses SET hours = $1 WHERE slug = $2', [JSON.stringify(hours), slug]);
+
+const setReviewUrl = (slug, url) => q('UPDATE businesses SET review_url = $1 WHERE slug = $2', [url || null, slug]);
 
 // ---------- betalingen van de salon ----------
 const PAYMENT_COLUMNS = { stripeAccount: 'stripe_account', stripeReady: 'stripe_ready', subCheckout: 'sub_checkout', subId: 'sub_id', subCustomer: 'sub_customer', subStatus: 'sub_status' };
@@ -180,6 +182,53 @@ async function stats() {
   };
 }
 
+
+// ---------- no-shows ----------
+// Alleen een bevestigde afspraak kan no-show worden, en een no-show kan terug naar bevestigd.
+async function setNoShow(slug, id, flag) {
+  const from = flag ? 'confirmed' : 'no_show', to = flag ? 'no_show' : 'confirmed';
+  return (await q('UPDATE appointments SET status = $1 WHERE id = $2 AND business_slug = $3 AND status = $4', [to, id, slug, from])).count > 0;
+}
+async function hasNoShow(slug, email, phone) {
+  return (await q("SELECT 1 FROM appointments WHERE business_slug = $1 AND status = 'no_show' AND (email = $2 OR phone = $3) LIMIT 1", [slug, email, phone])).rows.length > 0;
+}
+
+// ---------- herinneringen ----------
+// Bevestigde afspraken van echte salons in een klein datumvenster, met wat nodig is voor de mail.
+async function reminderCandidates(fromDate, toDate) {
+  return (await q(`SELECT a.*, b.name AS business_name, b.review_url AS review_url FROM appointments a JOIN businesses b ON b.slug = a.business_slug
+    WHERE a.status = 'confirmed' AND b.user_id IS NOT NULL AND a.appt_date >= $1 AND a.appt_date <= $2`, [fromDate, toDate])).rows
+    .map((r) => ({ ...apptFromRow(r), businessName: r.business_name, reviewUrl: r.review_url || '', r24: !!Number(r.reminder_24_sent), r1: !!Number(r.reminder_1_sent), followup: !!Number(r.followup_sent) }));
+}
+const FLAGS = { r24: 'reminder_24_sent', r1: 'reminder_1_sent', followup: 'followup_sent' };
+// Zet de vlag alleen als hij nog uit stond: precies een proces/ronde mag de mail versturen.
+const claimReminder = async (id, kind) => (await q(`UPDATE appointments SET ${FLAGS[kind]} = 1 WHERE id = $1 AND ${FLAGS[kind]} = 0`, [id])).count > 0;
+const releaseReminder = (id, kind) => q(`UPDATE appointments SET ${FLAGS[kind]} = 0 WHERE id = $1`, [id]);
+
+// ---------- wachtlijst ----------
+const waitFromRow = (r) => ({ id: r.id, serviceId: r.service_id, serviceName: r.service_name, date: r.appt_date, name: r.name, email: r.email, phone: r.phone, status: r.status, createdAt: r.created_at, invitedAt: r.invited_at });
+async function addWaitlist(w) {
+  const dup = await q("SELECT 1 FROM waitlist WHERE business_slug = $1 AND service_id = $2 AND appt_date = $3 AND email = $4 AND status = 'waiting'", [w.slug, w.serviceId, w.date, w.email]);
+  if (dup.rows.length) return false;
+  const n = Number((await q("SELECT COUNT(*) AS n FROM waitlist WHERE business_slug = $1 AND appt_date = $2 AND status = 'waiting'", [w.slug, w.date])).rows[0].n);
+  if (n >= 50) return false;
+  await q('INSERT INTO waitlist (id, business_slug, service_id, service_name, appt_date, name, email, phone, status, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+    [newId(), w.slug, w.serviceId, w.serviceName, w.date, w.name, w.email, w.phone, 'waiting', Date.now()]);
+  return true;
+}
+const listWaitlist = async (slug, fromDate) =>
+  (await q("SELECT * FROM waitlist WHERE business_slug = $1 AND appt_date >= $2 ORDER BY appt_date, created_at", [slug, fromDate])).rows.map(waitFromRow);
+// Pakt de oudste wachtende voor deze dienst en dag en zet hem op 'invited'; null als er niemand is.
+async function inviteFirst(slug, serviceId, date) {
+  return db.tx(async (t) => {
+    const r = (await t.query("SELECT * FROM waitlist WHERE business_slug = $1 AND service_id = $2 AND appt_date = $3 AND status = 'waiting' ORDER BY created_at LIMIT 1", [slug, serviceId, date])).rows[0];
+    if (!r) return null;
+    await t.query("UPDATE waitlist SET status = 'invited', invited_at = $1 WHERE id = $2", [Date.now(), r.id]);
+    return waitFromRow(r);
+  });
+}
+const uninvite = (id) => q("UPDATE waitlist SET status = 'waiting', invited_at = NULL WHERE id = $1", [id]);
+
 // Eenvoudige slot per sleutel zodat controle + reservering van een tijd niet door elkaar lopen.
 const locks = new Map();
 function withLock(key, fn) {
@@ -194,6 +243,7 @@ function withLock(key, fn) {
 module.exports = { listSlugs,
   init, close, newId, withLock, slugify,
   findUserByEmail, registerUser, createSession, sessionUser, deleteSession,
+  setReviewUrl, setNoShow, hasNoShow, reminderCandidates, claimReminder, releaseReminder, addWaitlist, listWaitlist, inviteFirst, uninvite,
   getBusiness, getBusinessByUser, countServices, addService, updateService, deleteService, setHours,
   setBilling, slugByStripeAccount, slugBySubscription,
   appointmentsOnDate, insertAppointment, getAppointment, setAppointmentStatus, setAppointmentPayment, listAppointments, cancelAppointment, stats

@@ -3,7 +3,7 @@
 //   STRIPE_SECRET_KEY              sk_test_... of sk_live_...  (zonder sleutel: demo-betaling)
 //   STRIPE_WEBHOOK_SECRET          whsec_...  webhook voor "je eigen account" (abonnementen)
 //   STRIPE_CONNECT_WEBHOOK_SECRET  whsec_...  webhook voor "gekoppelde accounts" (aanbetalingen)
-//   PLATFORM_PRICE_CENTS           maandprijs voor een salon, incl. btw (standaard 3509 = 29 + 21%)
+//   PLATFORM_PRICE_CENTS           maandprijs voor een salon, incl. btw (standaard 2299 = 19 + 21%)
 //
 // Twee geldstromen, strikt gescheiden:
 //   1. Aanbetaling van een klant: rechtstreeks op het Stripe-account van de salon (direct charge).
@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const MIN_DEPOSIT_CENTS = 50;
 // Skinvaults-stijl: primair #28292e, secundair #166afe
 const BRAND = { primary: '#28292e', secondary: '#166afe' };
-const DEFAULT_PRICE_CENTS = 3509; // 29,00 excl. btw
+const DEFAULT_PRICE_CENTS = 2299; // 19,00 excl. btw
 
 const mock = {
   name: 'mock',

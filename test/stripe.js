@@ -65,7 +65,7 @@ const fake = http.createServer((req, res) => {
 
     // abonnement: loopt via het platform zelf
     const sub = await admin('/api/admin/stripe/subscribe'); const subSession = sessions[sub.b.url.split('/').pop()];
-    assert.equal(subSession.as, null); assert.equal(subSession.price, 3509); assert.equal(subSession.interval, 'month'); ok('abonnement van de salon gaat naar het platform, per maand');
+    assert.equal(subSession.as, null); assert.equal(subSession.price, 2299); assert.equal(subSession.interval, 'month'); ok('abonnement van de salon gaat naar het platform, per maand');
     assert.equal((await billing()).subscribed, false);
     // een salon die in zijn eigen account een abonnement nabootst, krijgt niets
     await hook({ id: 'evt_nep', type: 'checkout.session.completed', account: 'acct_vreemd', data: { object: { ...subSession, subscription: 'sub_nep', customer: 'cus_nep' } } });

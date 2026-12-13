@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const DAYS = ['Zondag', 'Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag'];
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-  const STATUS = { confirmed: ['Bevestigd', 'ok'], expired: ['Verlopen', 'err'], pending: ['Wacht op betaling', 'warn'], cancelled: ['Geannuleerd', 'err'] };
+  const STATUS = { confirmed: ['Bevestigd', 'ok'], expired: ['Verlopen', 'err'], pending: ['Wacht op betaling', 'warn'], cancelled: ['Geannuleerd', 'err'], no_show: ['No-show', 'err'] };
   let data = null;
   let opened = false;
 
@@ -17,7 +17,7 @@
     $('dash-title').textContent = data.business.name;
     $('dash-user').textContent = 'Ingelogd als ' + data.user.email;
     const link = $('biz-link'); link.href = '/b/' + data.business.slug; link.classList.remove('hidden');
-    renderBilling(); renderAppts(); renderServices(); renderHours();
+    renderBilling(); renderAppts(); renderServices(); renderHours(); renderWaitlist(); renderSettings();
   }
 
   // Twee losse dingen: je klanten betalen jou, en jij betaalt je abonnement.
@@ -73,7 +73,7 @@
   if (location.hash === '#registreren') setMode(true);
   $('logout').addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST', body: {} }).catch(() => {}); location.reload(); });
 
-  const tabs = ['appts', 'svc', 'hours', 'pay'];
+  const tabs = ['appts', 'svc', 'wait', 'hours', 'set', 'pay'];
   function showTab(t) {
     tabs.forEach((x) => { $('t-' + x).setAttribute('aria-selected', String(x === t)); $('p-' + x).classList.toggle('hidden', x !== t); });
   }
@@ -100,6 +100,13 @@
       if (canCancel) act.append(el('button', { class: 'btn small danger', type: 'button', text: 'Annuleren', 'aria-label': 'Afspraak van ' + a.name + ' annuleren', onclick: async () => {
         if (!confirm('Afspraak van ' + a.name + ' annuleren? De tijd komt weer vrij.')) return;
         try { await api('/api/admin/appointments/' + a.id + '/cancel', { method: 'POST', body: {} }); await load(); } catch (e) { note(wrap, e.message); }
+      } }));
+      if (a.status === 'confirmed' && a.date <= data.today) act.append(el('button', { class: 'btn small danger', type: 'button', text: 'No-show', 'aria-label': a.name + ' als no-show markeren', onclick: async () => {
+        if (!confirm(a.name + ' als no-show markeren? Bij een volgende boeking moet deze klant verplicht een aanbetaling doen.')) return;
+        try { await api('/api/admin/appointments/' + a.id + '/noshow', { method: 'POST', body: {} }); await load(); } catch (e) { note(wrap, e.message); }
+      } }));
+      if (a.status === 'no_show') act.append(el('button', { class: 'btn small ghost', type: 'button', text: 'Ongedaan maken', onclick: async () => {
+        try { await api('/api/admin/appointments/' + a.id + '/undo-noshow', { method: 'POST', body: {} }); await load(); } catch (e) { note(wrap, e.message); }
       } }));
       tb.append(el('tr', {}, el('td', { text: dateNL(a.date) + ' ' + a.start + '–' + a.end }), el('td', { text: a.serviceName }),
         el('td', {}, a.name, el('br'), el('small', { class: 'muted', text: a.email + ' · ' + a.phone })),
@@ -140,6 +147,41 @@
       } catch (e) { note(f.parentNode, e.message); }
     });
     return el('div', { class: s ? 'svc-row' : '' }, f);
+  }
+
+  // Per dag en dienst: wie wacht er, en met een klik de eerste uitnodigen.
+  function renderWaitlist() {
+    const root = $('p-wait'); clear(root);
+    const panel = el('section', { class: 'panel' }, el('h2', { text: 'Wachtlijst' }));
+    const waiting = data.waitlist.filter((w) => w.status === 'waiting');
+    if (!waiting.length) panel.append(el('p', { class: 'muted', text: 'Niemand op de wachtlijst. Klanten kunnen zich aanmelden op een dag zonder vrije tijden.' }));
+    const groups = new Map();
+    waiting.forEach((w) => { const k = w.date + '|' + w.serviceId; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(w); });
+    groups.forEach((list) => {
+      const first = list[0];
+      const btn = el('button', { class: 'btn small', type: 'button', text: 'Eerste uitnodigen', onclick: async () => {
+        btn.disabled = true;
+        try { const r = await api('/api/admin/waitlist/invite', { method: 'POST', body: { date: first.date, serviceId: first.serviceId } }); await load(); showTab('wait'); note($('p-wait').firstChild, r.invited + ' is uitgenodigd.', true); }
+        catch (e) { btn.disabled = false; note(panel, e.message); }
+      } });
+      panel.append(el('div', { class: 'field' }, el('strong', { text: dateNL(first.date) + ': ' + first.serviceName + ' ' }), el('span', { class: 'badge warn', text: list.length + ' wachtend' }),
+        el('p', { class: 'muted', text: list.map((w) => w.name + ' (' + w.email + ' · ' + w.phone + ')').join(', ') }), btn));
+    });
+    const invited = data.waitlist.filter((w) => w.status === 'invited');
+    if (invited.length) panel.append(el('p', { class: 'muted', text: 'Al uitgenodigd: ' + invited.map((w) => w.name + ' (' + dateNL(w.date) + ')').join(', ') }));
+    root.append(panel);
+  }
+
+  function renderSettings() {
+    const root = $('p-set'); clear(root);
+    const inp = el('input', { id: 'review-url', type: 'url', maxlength: '300', placeholder: 'https://g.page/r/...', value: data.settings.reviewUrl });
+    const panel = el('section', { class: 'panel' }, el('h2', { text: 'Instellingen' }),
+      el('div', { class: 'field' }, el('label', { for: 'review-url', text: 'Google-reviewlink' }), inp,
+        el('div', { class: 'hint', text: 'Klanten krijgen deze link in een bericht na hun afspraak. Leeg laten = geen nabericht.' })),
+      el('button', { class: 'btn', type: 'button', text: 'Opslaan', onclick: async () => {
+        try { await api('/api/admin/settings', { method: 'PUT', body: { reviewUrl: inp.value } }); data.settings.reviewUrl = inp.value.trim(); note(panel, 'Instellingen opgeslagen.', true); } catch (e) { note(panel, e.message); }
+      } }));
+    root.append(panel);
   }
 
   function renderHours() {

@@ -35,7 +35,7 @@ function head({ title, description, path = '/', noindex = false, ld = null, type
 const PAGES = {
   home: () => head({
     title: 'AfspraakKlaar: online boeken met aanbetaling voor kappers en barbers',
-    description: 'Minder no-shows door aanbetaling via iDEAL. Eigen boekingslink voor je kapsalon of barbershop, nooit dubbel geboekt. €29 per maand.',
+    description: 'Minder no-shows door aanbetaling via iDEAL. Eigen boekingslink voor je kapsalon of barbershop, nooit dubbel geboekt. €19 per maand.',
     path: '/',
     ld: [
       { '@context': 'https://schema.org', '@type': 'Organization', name: SITE, url: baseUrl() + '/', logo: baseUrl() + '/favicon.png' },
@@ -44,7 +44,7 @@ const PAGES = {
         '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: SITE, applicationCategory: 'BusinessApplication', operatingSystem: 'Web',
         url: baseUrl() + '/', inLanguage: 'nl-NL',
         description: 'Online boekingstool met aanbetaling voor kappers en barbers.',
-        offers: { '@type': 'Offer', price: '29.00', priceCurrency: 'EUR', url: baseUrl() + '/#prijs' }
+        offers: { '@type': 'Offer', price: '19.00', priceCurrency: 'EUR', url: baseUrl() + '/#prijs' }
       }
     ]
   }),
